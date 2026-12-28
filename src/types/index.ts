@@ -1,0 +1,101 @@
+export type RuleProfileId = 'd20_light' | 'narrative_2d6' | 'investigation';
+export type Attribute = 'forca' | 'agilidade' | 'mente' | 'presenca';
+
+export interface DiceSpec {
+  count: number;
+  sides: number;
+}
+
+export interface RuleProfile {
+  id: RuleProfileId;
+  name: string;
+  description: string;
+  dice: DiceSpec;
+  /** Fórmula de resolução: sucesso quando total >= dificuldade (d20) ou faixas (2d6). */
+  resolution: 'target' | 'bands';
+  defaultDifficulty: number;
+  startingHp: number;
+  attributeRange: [number, number];
+  /** Palavras-chave usadas na auto-detecção a partir de texto/LorePack. */
+  keywords: string[];
+}
+
+export type Condition = 'ferido' | 'atordoado' | 'assustado' | 'envenenado';
+
+export interface InventoryItem {
+  id: string;
+  name: string;
+  qty: number;
+}
+
+export interface PlayerCharacter {
+  id: string;
+  name: string;
+  archetype: string;
+  attributes: Record<Attribute, number>;
+  hp: number;
+  maxHp: number;
+  conditions: Condition[];
+  inventory: InventoryItem[];
+}
+
+export interface NPC {
+  id: string;
+  name: string;
+  goal: string;
+  secret: string;
+}
+
+export interface LorePack {
+  setting: string;
+  tone: string;
+  npcs: NPC[];
+  hooks: string[];
+  suggestedRules: RuleProfileId;
+}
+
+export interface RollResult {
+  dice: number[];
+  modifier: number;
+  total: number;
+  difficulty: number;
+  outcome: 'critico' | 'sucesso' | 'sucesso_parcial' | 'falha' | 'falha_critica';
+}
+
+export interface LogEntry {
+  turn: number;
+  actor: string;
+  text: string;
+  roll?: RollResult;
+}
+
+export interface GameState {
+  rules: RuleProfile;
+  players: PlayerCharacter[];
+  lore: LorePack | null;
+  /** Índice do jogador ativo; -1 = turno do Mestre. */
+  activeIndex: number;
+  turn: number;
+  seed: number;
+  log: LogEntry[];
+}
+
+/** Alterações de estado que o narrador (LLM ou mock) pode pedir. Estritamente JSON. */
+export type StateChange =
+  | { type: 'hp'; playerId: string; delta: number }
+  | { type: 'condition_add'; playerId: string; condition: Condition }
+  | { type: 'condition_remove'; playerId: string; condition: Condition }
+  | { type: 'item_add'; playerId: string; name: string; qty: number };
+
+export interface NarratorRequest {
+  scene: { lore: LorePack | null; players: PlayerCharacter[]; turn: number; rules: RuleProfileId };
+  actor: PlayerCharacter;
+  action: string;
+  roll?: RollResult;
+}
+
+export interface NarratorResponse {
+  narration: string;
+  requestedTest: { attribute: Attribute; difficulty: number; reason: string } | null;
+  stateChanges: StateChange[];
+}
