@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { evaluateAction } from '../core/rules/actionJudge';
+import { getItemRollBonus, isHealingItem } from '../core/rules/characters';
 import type { Attribute, GameState, RollResult, StateChange } from '../types';
 
 const ATTR_META: { key: Attribute; label: string; short: string }[] = [
@@ -16,9 +18,17 @@ const OUTCOME_STYLE: Record<RollResult['outcome'], { label: string; cls: string 
   falha_critica: { label: 'Falha crítica', cls: 'border-[#cf5454]/70 bg-[#cf5454]/28 text-[#ffd0d0]' },
 };
 
+const RISK_STYLE: Record<string, string> = {
+  Fácil: 'text-[#8bd6b1]',
+  Normal: 'text-[#e5cfa0]',
+  Difícil: 'text-[#f0be82]',
+  'Muito Difícil': 'text-[#f0a8a8]',
+};
+
 function formatChange(c: StateChange): string {
   if (c.type === 'hp') return `${c.delta > 0 ? '+' : ''}${c.delta} HP`;
   if (c.type === 'item_add') return `+ ${c.name} ×${c.qty}`;
+  if (c.type === 'item_remove') return `- ${c.name} ×${c.qty}`;
   if (c.type === 'condition_add') return `+ ${c.condition}`;
   return `- ${c.condition}`;
 }
@@ -39,7 +49,7 @@ interface GameTableProps {
   busy?: boolean;
   error?: string;
   info?: string;
-  onAct: (action: string, attr: Attribute) => void;
+  onAct: (action: string, attr: Attribute, itemName?: string, autoAttr?: boolean) => void;
   onMasterTurn?: () => void;
   onExit: () => void;
   online?: OnlineTableMeta;
@@ -56,15 +66,10 @@ export default function GameTable({
   online,
 }: GameTableProps) {
   const [action, setAction] = useState('');
-  const [attr, setAttr] = useState<Attribute>(state.pendingChallenge?.attribute ?? 'mente');
+  const [attrChoice, setAttrChoice] = useState<Attribute | 'auto'>('auto');
+  const [selectedItem, setSelectedItem] = useState<string | undefined>(undefined);
   const [copiedField, setCopiedField] = useState<'code' | 'link' | null>(null);
   const [showSecrets, setShowSecrets] = useState(false);
-
-  useEffect(() => {
-    if (state.pendingChallenge?.attribute) {
-      setAttr(state.pendingChallenge.attribute);
-    }
-  }, [state.pendingChallenge?.attribute, state.turn]);
 
   const activePlayer = state.activeIndex >= 0 ? state.players[state.activeIndex] : null;
   const isLobby = online?.phase === 'lobby';
@@ -73,6 +78,26 @@ export default function GameTable({
     : state.activeIndex >= 0;
   const isHost = online ? online.you === online.hostId : true;
   const inviteLink = online ? `${location.origin}${location.pathname}?sala=${online.code}` : '';
+
+  useEffect(() => {
+    setSelectedItem(undefined);
+    setAttrChoice('auto');
+  }, [state.activeIndex, state.turn]);
+
+  const previewText = action.trim() || state.pendingChallenge?.reason || 'Explorar o local com cuidado';
+  const evalPreview = activePlayer
+    ? evaluateAction({
+        action: previewText,
+        state,
+        actor: activePlayer,
+        chosenAttr: attrChoice,
+        itemName: selectedItem,
+      })
+    : null;
+
+  const usableItems = activePlayer
+    ? activePlayer.inventory.filter((it) => it.qty > 0 && !/^mochila$/i.test(it.name))
+    : [];
 
   const copyText = async (value: string, field: 'code' | 'link') => {
     try {
@@ -85,10 +110,13 @@ export default function GameTable({
   };
 
   const handleSubmit = () => {
-    const trimmed = action.trim() || state.pendingChallenge?.reason || 'Explorar o local com cuidado';
-    onAct(trimmed, attr);
+    if (!evalPreview) return;
+    onAct(previewText, evalPreview.effectiveAttr, selectedItem, attrChoice === 'auto');
     setAction('');
+    setSelectedItem(undefined);
   };
+
+  const attrLabel = (k?: Attribute) => ATTR_META.find((a) => a.key === k)?.label ?? '';
 
   return (
     <div className="animate-fade-in space-y-5">
@@ -96,7 +124,7 @@ export default function GameTable({
       <header className="surface-panel rounded-2xl p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono-code">
+            <div className="flex flex-wrap items-center gap-2 font-mono-code text-[11px]">
               <span className="rounded border border-[rgba(214,163,84,0.35)] bg-[#d6a354]/12 px-2 py-0.5 text-[#e6c382]">
                 {state.rules.name} ({state.rules.dice.count}d{state.rules.dice.sides})
               </span>
@@ -105,12 +133,12 @@ export default function GameTable({
               </span>
               {state.lore && (
                 <span className="rounded border border-[rgba(76,159,117,0.35)] bg-[#4c9f75]/12 px-2 py-0.5 text-[#88d4ae]">
-                  Cap. 1–{state.lore.chapterLimit}/{state.lore.totalChapters}
+                  Cap. 1–{state.lore.chapterLimit}/{state.lore.totalChapters} · Mini-RAG
                 </span>
               )}
               {online && (
                 <span className="rounded border border-[rgba(76,159,117,0.35)] bg-[#4c9f75]/12 px-2 py-0.5 text-[#88d4ae]">
-                  Cache local ativo
+                  Cache + reconexão ativa
                 </span>
               )}
             </div>
@@ -218,7 +246,6 @@ export default function GameTable({
       {/* Corpo principal: Narrativa + Fichas */}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(290px,0.95fr)]">
         <div className="space-y-5">
-          {/* Lobby online ou Compositor de Ação */}
           {isLobby && online ? (
             <section className="surface-panel space-y-4 rounded-2xl p-5">
               <div>
@@ -257,15 +284,15 @@ export default function GameTable({
                 <div className="rounded-xl border border-[rgba(214,163,84,0.28)] bg-[#d6a354]/8 p-3.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono-code text-[11px] uppercase tracking-wider text-[#d6a354]">
-                      Desafio da cena · {ATTR_META.find((a) => a.key === state.pendingChallenge?.attribute)?.label} (Dif.{' '}
+                      Desafio da cena · {attrLabel(state.pendingChallenge.attribute)} (Dif.{' '}
                       {state.pendingChallenge.difficulty})
                     </span>
                     <button
                       type="button"
-                      onClick={() => setAttr(state.pendingChallenge!.attribute)}
+                      onClick={() => setAttrChoice('auto')}
                       className="text-[11px] font-medium text-[#e9cb90] underline underline-offset-2"
                     >
-                      Usar atributo sugerido
+                      Usar julgamento automático
                     </button>
                   </div>
                   <p className="mt-1 font-serif-editorial text-base leading-snug text-[#f3efe6]">
@@ -293,7 +320,7 @@ export default function GameTable({
                     Avançar rodada →
                   </button>
                 </div>
-              ) : isMyTurn && activePlayer ? (
+              ) : isMyTurn && activePlayer && evalPreview ? (
                 <div className="space-y-3.5">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
                     <h3 className="font-serif-editorial text-xl font-semibold text-[#f3efe6]">
@@ -326,34 +353,124 @@ export default function GameTable({
                     id="action-input"
                     rows={2}
                     className="field-input w-full rounded-xl px-3.5 py-2.5 text-sm leading-relaxed"
-                    placeholder="Descreva o que seu personagem faz agora…"
+                    placeholder="Descreva apenas sua intenção — o Mestre estima o atributo e a dificuldade…"
                     value={action}
                     onChange={(e) => setAction(e.target.value)}
                   />
 
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    {ATTR_META.map((a) => {
-                      const mod = activePlayer.attributes[a.key];
-                      const selected = attr === a.key;
-                      return (
-                        <button
-                          key={a.key}
-                          type="button"
-                          onClick={() => setAttr(a.key)}
-                          aria-pressed={selected}
-                          className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs transition-all ${
-                            selected
-                              ? 'border-[#d6a354] bg-[#d6a354]/16 text-[#f5e3be]'
-                              : 'border-[rgba(236,224,200,0.12)] bg-[#121419] text-[#a8abb6] hover:border-[rgba(236,224,200,0.28)]'
-                          }`}
-                        >
-                          <span className="font-medium">{a.label}</span>
-                          <span className="font-mono-code font-semibold text-[#d6a354]">
-                            {mod >= 0 ? `+${mod}` : mod}
-                          </span>
-                        </button>
-                      );
-                    })}
+                  {/* Usar item da mochila */}
+                  {usableItems.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[#767a88]">
+                        Usar item da mochila (opcional)
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {usableItems.map((it) => {
+                          const selected = selectedItem === it.name;
+                          const heal = isHealingItem(it.name);
+                          const bonus = heal ? 0 : getItemRollBonus(it.name, evalPreview.effectiveAttr, previewText);
+                          return (
+                            <button
+                              key={it.id}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => setSelectedItem(selected ? undefined : it.name)}
+                              className={`rounded-lg border px-2.5 py-1 text-xs transition-all ${
+                                selected
+                                  ? heal
+                                    ? 'border-[#4c9f75] bg-[#4c9f75]/18 text-[#96e0bc]'
+                                    : 'border-[#d6a354] bg-[#d6a354]/18 text-[#f5e3be]'
+                                  : 'border-[rgba(236,224,200,0.12)] bg-[#121419] text-[#b9bcc7] hover:border-[rgba(236,224,200,0.28)]'
+                              }`}
+                            >
+                              {it.name}
+                              {it.qty > 1 ? ` ×${it.qty}` : ''}{' '}
+                              <span className="font-mono-code text-[10px] opacity-80">
+                                {heal ? '(+4 HP / cura)' : `(+${bonus})`}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Atributo: Auto ou override manual */}
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-[#767a88]">
+                        Atributo do teste
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setAttrChoice('auto')}
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] transition-colors ${
+                          attrChoice === 'auto'
+                            ? 'border-[#d6a354] bg-[#d6a354]/18 text-[#f2cf8c]'
+                            : 'border-[rgba(236,224,200,0.14)] text-[#a8abb6]'
+                        }`}
+                      >
+                        Automático ({attrLabel(evalPreview.suggestedAttr)})
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {ATTR_META.map((a) => {
+                        const mod = activePlayer.attributes[a.key];
+                        const selected =
+                          attrChoice === a.key ||
+                          (attrChoice === 'auto' && evalPreview.effectiveAttr === a.key);
+                        return (
+                          <button
+                            key={a.key}
+                            type="button"
+                            onClick={() => setAttrChoice(a.key)}
+                            aria-pressed={selected}
+                            className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs transition-all ${
+                              selected
+                                ? 'border-[#d6a354] bg-[#d6a354]/16 text-[#f5e3be]'
+                                : 'border-[rgba(236,224,200,0.12)] bg-[#121419] text-[#a8abb6] hover:border-[rgba(236,224,200,0.28)]'
+                            }`}
+                          >
+                            <span className="font-medium">{a.label}</span>
+                            <span className="font-mono-code font-semibold text-[#d6a354]">
+                              {mod >= 0 ? `+${mod}` : mod}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Prévia viva do julgamento do Mestre */}
+                  <div className="rounded-xl border border-[rgba(236,224,200,0.1)] bg-[#121419] px-3.5 py-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono-code text-[#d9d5cc]">
+                        Teste: <strong>{attrLabel(evalPreview.effectiveAttr)}</strong> · Dif.{' '}
+                        <strong>{evalPreview.difficulty}</strong>{' '}
+                        <span className={RISK_STYLE[evalPreview.riskLabel] ?? 'text-[#e5cfa0]'}>
+                          ({evalPreview.riskLabel})
+                        </span>
+                      </span>
+                      <span className="font-mono-code text-[#a8abb6]">
+                        Mod total:{' '}
+                        <strong className="text-[#f3efe6]">
+                          {evalPreview.totalModifier >= 0 ? `+${evalPreview.totalModifier}` : evalPreview.totalModifier}
+                        </strong>{' '}
+                        ({evalPreview.attrMod >= 0 ? `+${evalPreview.attrMod}` : evalPreview.attrMod} atr
+                        {evalPreview.itemBonus > 0 ? ` +${evalPreview.itemBonus} item` : ''}
+                        {evalPreview.conditionMod < 0 ? ` ${evalPreview.conditionMod} cond` : ''})
+                      </span>
+                    </div>
+                    {evalPreview.coherenceWarning && (
+                      <p className="mt-1.5 text-[11px] text-[#f0be82]">
+                        {evalPreview.coherenceWarning}
+                      </p>
+                    )}
+                    {evalPreview.isConsumableHeal && selectedItem && (
+                      <p className="mt-1.5 text-[11px] text-[#8bd6b1]">
+                        {selectedItem} será consumido ao agir: recupera até +4 HP e remove "ferido".
+                      </p>
+                    )}
                   </div>
 
                   <button
@@ -363,7 +480,7 @@ export default function GameTable({
                     onClick={handleSubmit}
                     className="btn-gold w-full rounded-xl px-5 py-3 text-sm font-semibold sm:w-auto"
                   >
-                    {busy ? 'Rolando dados…' : `Rolar ${state.rules.dice.count}d${state.rules.dice.sides} e narrar`}
+                    {busy ? 'Consultando Mestre e rolando…' : `Rolar ${state.rules.dice.count}d${state.rules.dice.sides} e narrar`}
                   </button>
                 </div>
               ) : (
@@ -410,7 +527,7 @@ export default function GameTable({
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono-code text-[10px] uppercase tracking-wider text-[#767a88]">
                           {isPrologue ? 'Prólogo' : `T${entry.turn}`}
                         </span>
@@ -418,6 +535,11 @@ export default function GameTable({
                         {entry.attribute && (
                           <span className="rounded bg-[#121419] px-1.5 py-0.5 font-mono-code text-[10px] uppercase text-[#a8abb6]">
                             {entry.attribute}
+                          </span>
+                        )}
+                        {entry.itemUsed && (
+                          <span className="rounded bg-[#d6a354]/14 px-1.5 py-0.5 text-[10px] text-[#f0d095]">
+                            Item: {entry.itemUsed}
                           </span>
                         )}
                       </div>
@@ -449,18 +571,25 @@ export default function GameTable({
                         {entry.roll && (
                           <span className="font-mono-code rounded-md bg-[#111317] px-2 py-1 text-[11px] text-[#c7cad3]">
                             [{entry.roll.dice.join(' + ')}]{' '}
-                            {entry.roll.modifier >= 0 ? `+ ${entry.roll.modifier}` : `- ${Math.abs(entry.roll.modifier)}`}{' '}
+                            {entry.roll.attrMod !== undefined
+                              ? `${entry.roll.attrMod >= 0 ? `+${entry.roll.attrMod}` : entry.roll.attrMod}`
+                              : entry.roll.modifier >= 0
+                                ? `+${entry.roll.modifier}`
+                                : entry.roll.modifier}
+                            {entry.roll.itemBonus ? ` +${entry.roll.itemBonus} item` : ''}
+                            {entry.roll.conditionMod ? ` ${entry.roll.conditionMod} cond` : ''}{' '}
                             = <strong className="text-[#f3efe6]">{entry.roll.total}</strong> vs Dif.{' '}
                             {entry.roll.difficulty}
+                            {entry.roll.riskLabel ? ` · ${entry.roll.riskLabel}` : ''}
                           </span>
                         )}
                         {entry.changes?.map((c, ci) => (
                           <span
                             key={ci}
                             className={`font-mono-code rounded-md px-2 py-1 text-[11px] ${
-                              c.type === 'hp' && c.delta < 0
+                              (c.type === 'hp' && c.delta < 0) || c.type === 'item_remove'
                                 ? 'bg-[#cf5454]/15 text-[#f0a8a8]'
-                                : c.type === 'item_add'
+                                : c.type === 'item_add' || (c.type === 'hp' && c.delta > 0) || c.type === 'condition_remove'
                                   ? 'bg-[#4c9f75]/15 text-[#8bd6b1]'
                                   : 'bg-[#d98a3c]/15 text-[#f0be82]'
                             }`}
@@ -477,7 +606,7 @@ export default function GameTable({
           </section>
         </div>
 
-        {/* Coluna Lateral: Grupo e Caderno da História */}
+        {/* Coluna Lateral: Grupo, Fatos e Caderno da História */}
         <aside className="space-y-5">
           <section className="surface-panel space-y-3.5 rounded-2xl p-5">
             <div className="flex items-baseline justify-between border-b border-[rgba(236,224,200,0.09)] pb-2.5">
@@ -549,7 +678,7 @@ export default function GameTable({
                       {ATTR_META.map((a) => (
                         <div
                           key={a.key}
-                          className="rounded-lg bg-[#1a1d24] px-1.5 py-1 border border-[rgba(236,224,200,0.06)]"
+                          className="rounded-lg border border-[rgba(236,224,200,0.06)] bg-[#1a1d24] px-1.5 py-1"
                         >
                           <div className="text-[9px] font-semibold tracking-wider text-[#767a88]">
                             {a.short}
@@ -568,7 +697,7 @@ export default function GameTable({
                             key={c}
                             className="rounded border border-[rgba(207,84,84,0.4)] bg-[#cf5454]/15 px-2 py-0.5 text-[10px] uppercase tracking-wider text-[#f2b3b3]"
                           >
-                            {c}
+                            {c} (-1)
                           </span>
                         ))}
                       </div>
@@ -590,6 +719,22 @@ export default function GameTable({
               })}
             </div>
           </section>
+
+          {state.worldFacts && state.worldFacts.length > 0 && (
+            <section className="surface-panel space-y-2.5 rounded-2xl p-5">
+              <h3 className="border-b border-[rgba(236,224,200,0.09)] pb-2 font-serif-editorial text-lg font-semibold text-[#f3efe6]">
+                Fatos &amp; Descobertas da Mesa
+              </h3>
+              <ul className="space-y-1.5 text-xs leading-relaxed text-[#c9c5bb]">
+                {[...state.worldFacts].reverse().map((fact, idx) => (
+                  <li key={idx} className="flex gap-2">
+                    <span className="text-[#d6a354]">•</span>
+                    <span>{fact}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {state.lore && (
             <section className="surface-panel space-y-3 rounded-2xl p-5">

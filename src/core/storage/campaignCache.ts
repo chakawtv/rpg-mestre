@@ -7,6 +7,7 @@ export interface SavedRoom {
   hostName: string;
   maxPlayers: number;
   updatedAt: number;
+  playerTokens?: Record<string, string>;
   state: GameState;
 }
 
@@ -14,11 +15,13 @@ export interface GuestSessionInfo {
   code: string;
   name: string;
   archetype: string;
+  token?: string;
 }
 
 const HOSTED_KEY = 'rpgmestre:hosted_rooms:v1';
 const GUEST_KEY = 'rpgmestre:last_guest:v1';
 const LOCAL_KEY = 'rpgmestre:local_campaign:v1';
+const TOKEN_KEY = 'rpgmestre:client_token:v1';
 const MAX_SAVED_ROOMS = 8;
 
 const memoryFallback = new Map<string, string>();
@@ -56,6 +59,22 @@ function removeRawItem(key: string): void {
     // fallback below
   }
   memoryFallback.delete(key);
+}
+
+function generateRandomToken(): string {
+  if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+  return `tok-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/** Token persistente por navegador para reconexão segura sem roubo de ficha por nome. */
+export function getOrCreateClientToken(): string {
+  const existing = getRawItem(TOKEN_KEY);
+  if (existing && existing.length >= 8) return existing;
+  const created = generateRandomToken();
+  setRawItem(TOKEN_KEY, created);
+  return created;
 }
 
 function isValidSavedRoom(item: unknown): item is SavedRoom {
@@ -116,6 +135,7 @@ export function saveGuestSession(info: GuestSessionInfo): void {
       code: info.code.trim().toUpperCase(),
       name: info.name.trim(),
       archetype: info.archetype.trim() || 'Guerreiro',
+      token: info.token ?? getOrCreateClientToken(),
     }),
   );
 }
@@ -130,6 +150,7 @@ export function loadGuestSession(): GuestSessionInfo | null {
         code: parsed.code,
         name: parsed.name,
         archetype: typeof parsed.archetype === 'string' ? parsed.archetype : 'Guerreiro',
+        token: typeof parsed.token === 'string' ? parsed.token : undefined,
       };
     }
   } catch {

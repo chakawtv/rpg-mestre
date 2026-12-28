@@ -46,6 +46,13 @@ export interface NPC {
   secret: string;
 }
 
+export interface StoryChunk {
+  id: string;
+  chapterIndex: number;
+  chapterTitle: string;
+  text: string;
+}
+
 export interface LorePack {
   title: string;
   sourceName?: string;
@@ -59,12 +66,17 @@ export interface LorePack {
   locations: string[];
   items: string[];
   passages: string[];
+  chunks?: StoryChunk[];
   suggestedRules: RuleProfileId;
 }
 
 export interface RollResult {
   dice: number[];
   modifier: number;
+  attrMod?: number;
+  itemBonus?: number;
+  conditionMod?: number;
+  riskLabel?: string;
   total: number;
   difficulty: number;
   outcome: 'critico' | 'sucesso' | 'sucesso_parcial' | 'falha' | 'falha_critica';
@@ -75,6 +87,8 @@ export interface LogEntry {
   actor: string;
   action?: string;
   attribute?: Attribute;
+  itemUsed?: string;
+  coherenceNote?: string;
   text: string;
   roll?: RollResult;
   changes?: StateChange[];
@@ -97,6 +111,7 @@ export interface GameState {
   seed: number;
   log: LogEntry[];
   pendingChallenge?: PendingChallenge | null;
+  worldFacts?: string[];
 }
 
 /** Alterações de estado que o narrador (LLM ou mock) pode pedir. Estritamente JSON. */
@@ -104,12 +119,22 @@ export type StateChange =
   | { type: 'hp'; playerId: string; delta: number }
   | { type: 'condition_add'; playerId: string; condition: Condition }
   | { type: 'condition_remove'; playerId: string; condition: Condition }
-  | { type: 'item_add'; playerId: string; name: string; qty: number };
+  | { type: 'item_add'; playerId: string; name: string; qty: number }
+  | { type: 'item_remove'; playerId: string; name: string; qty: number };
 
 export interface NarratorRequest {
-  scene: { lore: LorePack | null; players: PlayerCharacter[]; turn: number; rules: RuleProfileId };
+  scene: {
+    lore: LorePack | null;
+    players: PlayerCharacter[];
+    turn: number;
+    rules: RuleProfileId;
+    worldFacts?: string[];
+  };
   actor: PlayerCharacter;
   action: string;
+  itemUsed?: string;
+  retrievedPassages?: string[];
+  coherenceNote?: string;
   roll?: RollResult;
 }
 
@@ -117,4 +142,5 @@ export interface NarratorResponse {
   narration: string;
   requestedTest: PendingChallenge | null;
   stateChanges: StateChange[];
+  newFact?: string | null;
 }

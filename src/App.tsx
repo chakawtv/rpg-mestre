@@ -1,15 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { PROFILES } from './core/rules/profiles';
-import { advanceTurn, applyChanges, attributeTest } from './core/rules/RuleEngine';
+import { advanceTurn } from './core/rules/RuleEngine';
 import {
-  ARCHETYPE_PRESETS,
   DEFAULT_DRAFTS,
   getArchetypePreset,
+  getArchetypesForTone,
   makePlayersFromDrafts,
+  protagonistDraftsFromLore,
   rollRandomDrafts,
   type PlayerDraft,
 } from './core/rules/characters';
-import { createInitialLog, MockNarrator } from './core/narrator/MockNarrator';
+import { executePlayerTurn } from './core/multiplayer/room';
+import { createInitialLog } from './core/narrator/MockNarrator';
+import { isAiActive, SmartNarrator } from './core/narrator/GeminiNarrator';
 import {
   clearLocalCampaign,
   loadLocalCampaign,
@@ -18,10 +21,9 @@ import {
 import StoryStudio from './components/StoryStudio';
 import RuleSelector from './components/RuleSelector';
 import GameTable from './components/GameTable';
+import AiSettingsModal from './components/AiSettingsModal';
 import OnlineApp from './OnlineApp';
 import type { Attribute, GameState, LorePack, RuleProfileId } from './types';
-
-const narrator = new MockNarrator();
 
 const ATTR_SHORT: { key: Attribute; label: string }[] = [
   { key: 'forca', label: 'FOR' },
@@ -30,7 +32,7 @@ const ATTR_SHORT: { key: Attribute; label: string }[] = [
   { key: 'presenca', label: 'PRE' },
 ];
 
-function LocalApp() {
+function LocalApp({ aiEnabled }: { aiEnabled: boolean }) {
   const [count, setCount] = useState(2);
   const [drafts, setDrafts] = useState<PlayerDraft[]>(() => DEFAULT_DRAFTS.map((d) => ({ ...d })));
   const [choice, setChoice] = useState<RuleProfileId | 'auto'>('auto');
@@ -40,6 +42,11 @@ function LocalApp() {
   const [savedLocal, setSavedLocal] = useState<GameState | null>(() => loadLocalCampaign());
   const [state, setState] = useState<GameState | null>(null);
   const [busy, setBusy] = useState(false);
+  const [info, setInfo] = useState('');
+  const [error, setError] = useState('');
+
+  const narrator = useMemo(() => new SmartNarrator((warn) => setInfo(warn)), []);
+  const archetypeOptions = useMemo(() => getArchetypesForTone(lore?.tone), [lore?.tone]);
 
   useEffect(() => {
     if (state) {
@@ -47,6 +54,17 @@ function LocalApp() {
       setSavedLocal(state);
     }
   }, [state]);
+
+  // Adapta arquétipos padrão automaticamente quando o tom da história muda
+  useEffect(() => {
+    setDrafts((prev) =>
+      prev.map((d, idx) => {
+        const stillValid = archetypeOptions.some((a) => a.name === d.archetype);
+        if (stillValid) return d;
+        return { ...d, archetype: archetypeOptions[idx % archetypeOptions.length].name };
+      }),
+    );
+  }, [archetypeOptions]);
 
   const effectiveRuleId: RuleProfileId =
     choice === 'auto' ? lore?.suggestedRules ?? 'd20_light' : choice;
@@ -56,7 +74,17 @@ function LocalApp() {
     setDrafts((prev) => prev.map((d, i) => (i === index ? { ...d, ...patch } : d)));
   };
 
+  const handleUseStoryCharacters = () => {
+    if (!lore) return;
+    const next = protagonistDraftsFromLore(lore, 4);
+    setDrafts(next);
+    const suggestedCount = Math.max(1, Math.min(4, lore.npcs.length));
+    setCount(suggestedCount);
+  };
+
   const handleStart = () => {
+    setInfo('');
+    setError('');
     const rules = PROFILES[effectiveRuleId];
     const players = makePlayersFromDrafts(drafts, count, rules);
     const initial = createInitialLog(lore, rules);
@@ -69,11 +97,16 @@ function LocalApp() {
       seed,
       log: initial.log,
       pendingChallenge: initial.pendingChallenge,
+      worldFacts: [],
     });
   };
 
   const handleContinueSaved = () => {
-    if (savedLocal) setState(savedLocal);
+    if (savedLocal) {
+      setInfo('');
+      setError('');
+      setState(savedLocal);
+    }
   };
 
   const handleDiscardSaved = () => {
@@ -81,45 +114,27 @@ function LocalApp() {
     setSavedLocal(null);
   };
 
-  const handleAct = async (action: string, attr: Attribute) => {
+  const handleAct = async (
+    action: string,
+    attr: Attribute,
+    itemName?: string,
+    autoAttr?: boolean,
+  ) => {
     if (!state || state.activeIndex < 0) return;
     setBusy(true);
+    setError('');
+    setInfo('');
     const actor = state.players[state.activeIndex];
-    const difficulty =
-      state.pendingChallenge && state.pendingChallenge.attribute === attr
-        ? state.pendingChallenge.difficulty
-        : state.rules.defaultDifficulty;
-    const { roll, seed: ns } = attributeTest(state, actor, attr, difficulty);
-    const res = await narrator.narrate({
-      scene: { lore: state.lore, players: state.players, turn: state.turn, rules: state.rules.id },
-      actor,
-      action,
-      roll,
+    const result = await executePlayerTurn(state, actor.id, action, attr, narrator, {
+      itemName,
+      autoAttr,
+      advanceMasterAutomatically: false,
     });
-    const players = applyChanges(state.players, res.stateChanges);
-    const next: GameState = {
-      ...state,
-      players,
-      seed: ns,
-      pendingChallenge: res.requestedTest,
-    };
-    setState({
-      ...next,
-      ...advanceTurn(next),
-      log: [
-        ...state.log,
-        {
-          turn: state.turn,
-          actor: actor.name,
-          action,
-          attribute: attr,
-          text: res.narration,
-          roll,
-          changes: res.stateChanges,
-          kind: 'action',
-        },
-      ],
-    });
+    if ('error' in result) {
+      setError(result.error);
+    } else {
+      setState(result.nextState);
+    }
     setBusy(false);
   };
 
@@ -148,6 +163,8 @@ function LocalApp() {
       <GameTable
         state={state}
         busy={busy}
+        error={error}
+        info={info}
         onAct={handleAct}
         onMasterTurn={handleMasterTurn}
         onExit={() => setState(null)}
@@ -192,7 +209,12 @@ function LocalApp() {
 
       <div className="surface-panel space-y-7 rounded-2xl p-5 sm:p-7">
         {/* Passo 1: História */}
-        <StoryStudio lore={lore} onLoreChange={setLore} idPrefix="local" />
+        <StoryStudio
+          lore={lore}
+          onLoreChange={setLore}
+          idPrefix="local"
+          aiEnabled={aiEnabled}
+        />
 
         <div className="border-t border-[rgba(236,224,200,0.1)]" />
 
@@ -214,17 +236,30 @@ function LocalApp() {
                 Grupo de Jogadores
               </h2>
               <p className="text-sm text-[#a8abb6]">
-                Escolha quantas pessoas vão jogar e personalize cada ficha antes de começar.
+                Arquétipos adaptados ao tom{' '}
+                <strong className="text-[#d6a354]">{lore?.tone ?? 'Fantasia & Aventura'}</strong>.
               </p>
             </div>
-            <button
-              type="button"
-              id="randomize-party-btn"
-              onClick={() => setDrafts(rollRandomDrafts(count))}
-              className="btn-ghost rounded-lg px-3 py-1.5 text-xs font-medium"
-            >
-              Sortear nomes e arquétipos
-            </button>
+            <div className="flex flex-wrap gap-2">
+              {lore && lore.npcs.length > 0 && (
+                <button
+                  type="button"
+                  id="use-story-chars-btn"
+                  onClick={handleUseStoryCharacters}
+                  className="btn-gold rounded-lg px-3 py-1.5 text-xs font-semibold"
+                >
+                  Assumir personagens da história
+                </button>
+              )}
+              <button
+                type="button"
+                id="randomize-party-btn"
+                onClick={() => setDrafts(rollRandomDrafts(count, lore?.tone))}
+                className="btn-ghost rounded-lg px-3 py-1.5 text-xs font-medium"
+              >
+                Sortear grupo
+              </button>
+            </div>
           </div>
 
           {/* Botões segmentados de quantidade (1 a 4) */}
@@ -293,7 +328,7 @@ function LocalApp() {
                         value={draft.archetype}
                         onChange={(e) => updateDraft(i, { archetype: e.target.value })}
                       >
-                        {ARCHETYPE_PRESETS.map((a) => (
+                        {archetypeOptions.map((a) => (
                           <option key={a.name} value={a.name}>
                             {a.label}
                           </option>
@@ -378,6 +413,8 @@ function LocalApp() {
 
 export default function App() {
   const [online, setOnline] = useState(() => !!new URLSearchParams(location.search).get('sala'));
+  const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [aiEnabled, setAiEnabled] = useState(() => isAiActive());
 
   return (
     <div className="min-h-screen px-4 py-7 sm:px-6 sm:py-10">
@@ -395,39 +432,66 @@ export default function App() {
             </p>
           </div>
 
-          <nav
-            aria-label="Modo de jogo"
-            className="inline-flex rounded-xl border border-[rgba(236,224,200,0.12)] bg-[#14161b] p-1"
-          >
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              id="mode-local-btn"
-              onClick={() => setOnline(false)}
-              className={`rounded-lg px-4 py-2 text-xs font-semibold transition-all ${
-                !online
-                  ? 'bg-[#d6a354] text-[#17130c] shadow-sm'
-                  : 'text-[#a8abb6] hover:text-[#f3efe6]'
+              id="open-ai-settings-btn"
+              onClick={() => setAiModalOpen(true)}
+              className={`rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors ${
+                aiEnabled
+                  ? 'border-[rgba(76,159,117,0.5)] bg-[#4c9f75]/15 text-[#8bd6b1]'
+                  : 'border-[rgba(236,224,200,0.14)] bg-[#14161b] text-[#c9c5bb] hover:border-[rgba(214,163,84,0.4)]'
               }`}
             >
-              Mesa Local
+              {aiEnabled ? '● Mestre: Gemini IA' : 'Mestre: Mini-RAG'}
             </button>
-            <button
-              type="button"
-              id="mode-online-btn"
-              onClick={() => setOnline(true)}
-              className={`rounded-lg px-4 py-2 text-xs font-semibold transition-all ${
-                online
-                  ? 'bg-[#d6a354] text-[#17130c] shadow-sm'
-                  : 'text-[#a8abb6] hover:text-[#f3efe6]'
-              }`}
+
+            <nav
+              aria-label="Modo de jogo"
+              className="inline-flex rounded-xl border border-[rgba(236,224,200,0.12)] bg-[#14161b] p-1"
             >
-              Online P2P (Código)
-            </button>
-          </nav>
+              <button
+                type="button"
+                id="mode-local-btn"
+                onClick={() => setOnline(false)}
+                className={`rounded-lg px-4 py-2 text-xs font-semibold transition-all ${
+                  !online
+                    ? 'bg-[#d6a354] text-[#17130c] shadow-sm'
+                    : 'text-[#a8abb6] hover:text-[#f3efe6]'
+                }`}
+              >
+                Mesa Local
+              </button>
+              <button
+                type="button"
+                id="mode-online-btn"
+                onClick={() => setOnline(true)}
+                className={`rounded-lg px-4 py-2 text-xs font-semibold transition-all ${
+                  online
+                    ? 'bg-[#d6a354] text-[#17130c] shadow-sm'
+                    : 'text-[#a8abb6] hover:text-[#f3efe6]'
+                }`}
+              >
+                Online P2P (Código)
+              </button>
+            </nav>
+          </div>
         </header>
 
-        <main>{online ? <OnlineApp onBack={() => setOnline(false)} /> : <LocalApp />}</main>
+        <main>
+          {online ? (
+            <OnlineApp onBack={() => setOnline(false)} aiEnabled={aiEnabled} />
+          ) : (
+            <LocalApp aiEnabled={aiEnabled} />
+          )}
+        </main>
       </div>
+
+      <AiSettingsModal
+        open={aiModalOpen}
+        onClose={() => setAiModalOpen(false)}
+        onConfigChange={() => setAiEnabled(isAiActive())}
+      />
     </div>
   );
 }

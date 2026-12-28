@@ -51,18 +51,63 @@ export function resolveOutcome(
   return total >= difficulty ? 'sucesso' : 'falha';
 }
 
+/** Penalidade mecânica de condições ativas sobre um teste de atributo (mín. -3). */
+export function conditionPenalty(player: PlayerCharacter, attribute: Attribute): number {
+  let pen = 0;
+  if (player.conditions.includes('atordoado')) pen -= 1;
+  if (player.conditions.includes('ferido') && (attribute === 'forca' || attribute === 'agilidade')) {
+    pen -= 1;
+  }
+  if (player.conditions.includes('assustado') && (attribute === 'mente' || attribute === 'presenca')) {
+    pen -= 1;
+  }
+  if (player.conditions.includes('envenenado') && attribute === 'forca') {
+    pen -= 1;
+  }
+  return Math.max(-3, pen);
+}
+
+export interface AttributeTestOptions {
+  difficulty?: number;
+  itemBonus?: number;
+  conditionMod?: number;
+  riskLabel?: string;
+}
+
 export function attributeTest(
   state: GameState,
   player: PlayerCharacter,
   attribute: Attribute,
-  difficulty?: number,
+  difficultyOrOpts?: number | AttributeTestOptions,
 ): { roll: RollResult; seed: number } {
   const p = state.rules;
+  const opts: AttributeTestOptions =
+    typeof difficultyOrOpts === 'number'
+      ? { difficulty: difficultyOrOpts }
+      : difficultyOrOpts ?? {};
+
   const { dice, seed } = rollDice(p.dice.count, p.dice.sides, state.seed);
-  const modifier = player.attributes[attribute];
+  const attrMod = player.attributes[attribute];
+  const conditionMod = opts.conditionMod ?? conditionPenalty(player, attribute);
+  const itemBonus = opts.itemBonus ?? 0;
+  const modifier = attrMod + itemBonus + conditionMod;
   const total = dice.reduce((a, b) => a + b, 0) + modifier;
-  const dc = difficulty ?? p.defaultDifficulty;
-  return { roll: { dice, modifier, total, difficulty: dc, outcome: resolveOutcome(p, dice, total, dc) }, seed };
+  const dc = opts.difficulty ?? p.defaultDifficulty;
+
+  return {
+    roll: {
+      dice,
+      modifier,
+      attrMod,
+      itemBonus,
+      conditionMod,
+      riskLabel: opts.riskLabel,
+      total,
+      difficulty: dc,
+      outcome: resolveOutcome(p, dice, total, dc),
+    },
+    seed,
+  };
 }
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
@@ -80,10 +125,20 @@ export function applyChange(players: PlayerCharacter[], change: StateChange): Pl
       case 'condition_remove':
         return { ...pl, conditions: pl.conditions.filter((c) => c !== change.condition) };
       case 'item_add': {
-        const ex = pl.inventory.find((i) => i.name === change.name);
+        const ex = pl.inventory.find((i) => i.name.toLowerCase() === change.name.toLowerCase());
+        const qty = Math.max(1, change.qty || 1);
         const inventory = ex
-          ? pl.inventory.map((i) => (i === ex ? { ...i, qty: i.qty + change.qty } : i))
-          : [...pl.inventory, { id: `${change.name}-${pl.inventory.length}`, name: change.name, qty: change.qty }];
+          ? pl.inventory.map((i) => (i === ex ? { ...i, qty: i.qty + qty } : i))
+          : [...pl.inventory, { id: `${change.name}-${Date.now()}-${pl.inventory.length}`, name: change.name, qty }];
+        return { ...pl, inventory };
+      }
+      case 'item_remove': {
+        const dec = Math.max(1, change.qty || 1);
+        const inventory = pl.inventory
+          .map((i) =>
+            i.name.toLowerCase() === change.name.toLowerCase() ? { ...i, qty: i.qty - dec } : i,
+          )
+          .filter((i) => i.qty > 0);
         return { ...pl, inventory };
       }
     }
@@ -92,6 +147,20 @@ export function applyChange(players: PlayerCharacter[], change: StateChange): Pl
 
 export function applyChanges(players: PlayerCharacter[], changes: StateChange[]): PlayerCharacter[] {
   return changes.reduce(applyChange, players);
+}
+
+/** Mantém um registro deduplicado e enxuto de fatos persistentes da mesa. */
+export function appendWorldFact(
+  existing: string[] | undefined,
+  fact: string | null | undefined,
+  maxFacts = 12,
+): string[] {
+  const base = Array.isArray(existing) ? [...existing] : [];
+  const clean = typeof fact === 'string' ? fact.replace(/\s+/g, ' ').trim().slice(0, 140) : '';
+  if (!clean) return base.slice(-maxFacts);
+  const exists = base.some((f) => f.toLowerCase() === clean.toLowerCase());
+  if (exists) return base.slice(-maxFacts);
+  return [...base, clean].slice(-maxFacts);
 }
 
 /** Avança a fila: J1 → … → JN → Mestre (-1) → J1 (turn++). Pula jogadores com HP 0. */

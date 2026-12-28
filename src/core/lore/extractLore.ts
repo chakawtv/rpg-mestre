@@ -1,6 +1,7 @@
 import type { LorePack, NPC, RuleProfileId } from '../../types';
 import { limitToChapter, type Chapter } from '../parser/cleanText';
 import { detectProfile } from '../rules/profiles';
+import { buildStoryChunks } from './storyRag';
 
 const STOPWORDS = new Set([
   // PT-BR common sentence starters / articles / pronouns / adverbs / headers
@@ -267,6 +268,7 @@ export function extractLore(input: {
   const locations = extractLocations(allowedText, suggestedRules);
   const items = extractItems(allowedText, suggestedRules);
   const passages = extractPassages(allowed);
+  const chunks = buildStoryChunks(allowed);
 
   const lastChapter = allowed[allowed.length - 1];
   const latestTitle = lastChapter?.title || 'Início';
@@ -301,6 +303,7 @@ export function extractLore(input: {
     locations,
     items,
     passages,
+    chunks,
     suggestedRules,
   };
 }

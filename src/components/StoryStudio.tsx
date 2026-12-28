@@ -3,6 +3,7 @@ import { cleanText, splitChapters, type Chapter } from '../core/parser/cleanText
 import { readStoryFile } from '../core/parser/fileReader';
 import { extractLore } from '../core/lore/extractLore';
 import { SAMPLE_STORIES, type SampleStory } from '../core/lore/sampleStories';
+import { refineLoreWithGemini } from '../core/narrator/GeminiNarrator';
 import { PROFILES } from '../core/rules/profiles';
 import type { LorePack } from '../types';
 
@@ -10,6 +11,7 @@ interface StoryStudioProps {
   lore: LorePack | null;
   onLoreChange: (lore: LorePack | null) => void;
   idPrefix?: string;
+  aiEnabled?: boolean;
 }
 
 interface LoadedSource {
@@ -20,7 +22,12 @@ interface LoadedSource {
   pageCount?: number;
 }
 
-export default function StoryStudio({ lore, onLoreChange, idPrefix = 'story' }: StoryStudioProps) {
+export default function StoryStudio({
+  lore,
+  onLoreChange,
+  idPrefix = 'story',
+  aiEnabled = false,
+}: StoryStudioProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [source, setSource] = useState<LoadedSource | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -28,6 +35,7 @@ export default function StoryStudio({ lore, onLoreChange, idPrefix = 'story' }: 
   const [pasteTitle, setPasteTitle] = useState('');
   const [pasteText, setPasteText] = useState('');
   const [status, setStatus] = useState('');
+  const [refining, setRefining] = useState(false);
   const [error, setError] = useState('');
 
   const applyStory = (title: string, rawText: string, sourceName?: string, pageCount?: number) => {
@@ -106,6 +114,20 @@ export default function StoryStudio({ lore, onLoreChange, idPrefix = 'story' }: 
     );
   };
 
+  const handleRefineWithAi = async () => {
+    if (!lore) return;
+    setError('');
+    setRefining(true);
+    try {
+      const refined = await refineLoreWithGemini(lore);
+      onLoreChange(refined);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível refinar o Lore Pack com IA.');
+    } finally {
+      setRefining(false);
+    }
+  };
+
   const handleRemove = () => {
     setSource(null);
     setError('');
@@ -116,6 +138,7 @@ export default function StoryStudio({ lore, onLoreChange, idPrefix = 'story' }: 
 
   const activeLore = lore;
   const lockedChapters = source ? Math.max(0, source.chapters.length - source.chapterLimit) : 0;
+  const indexedCount = activeLore?.chunks?.length ?? activeLore?.passages.length ?? 0;
 
   return (
     <section className="space-y-4">
@@ -125,7 +148,7 @@ export default function StoryStudio({ lore, onLoreChange, idPrefix = 'story' }: 
             Fonte da História
           </h2>
           <p className="text-sm text-[#a8abb6]">
-            Suba um livro ou fanfic em PDF, TXT, MD ou HTML. Tudo é processado no seu navegador.
+            Suba um livro ou fanfic em PDF, TXT, MD ou HTML. Tudo é indexado no seu navegador.
           </p>
         </div>
         {!activeLore && (
@@ -272,6 +295,9 @@ export default function StoryStudio({ lore, onLoreChange, idPrefix = 'story' }: 
                 <span className="font-mono-code rounded border border-[rgba(76,159,117,0.4)] bg-[#4c9f75]/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#80cfab]">
                   História ativa
                 </span>
+                <span className="font-mono-code rounded border border-[rgba(214,163,84,0.3)] bg-[#d6a354]/10 px-2 py-0.5 text-[10px] text-[#e7cf9e]">
+                  Mini-RAG: {indexedCount} trecho(s)
+                </span>
                 <span className="font-mono-code text-[11px] text-[#a8abb6]">
                   {activeLore.tone}
                 </span>
@@ -292,17 +318,30 @@ export default function StoryStudio({ lore, onLoreChange, idPrefix = 'story' }: 
                 · {activeLore.sourceName ?? 'Arquivo importado'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={handleRemove}
-              className="btn-ghost rounded-lg px-3 py-1.5 text-xs text-[#d7b5b5]"
-            >
-              Remover história
-            </button>
+            <div className="flex flex-wrap gap-2">
+              {aiEnabled && (
+                <button
+                  type="button"
+                  id={`${idPrefix}-refine-ai-btn`}
+                  disabled={refining}
+                  onClick={() => void handleRefineWithAi()}
+                  className="btn-gold rounded-lg px-3 py-1.5 text-xs font-semibold"
+                >
+                  {refining ? 'Refinando…' : 'Refinar Lore com IA'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleRemove}
+                className="btn-ghost rounded-lg px-3 py-1.5 text-xs text-[#d7b5b5]"
+              >
+                Remover história
+              </button>
+            </div>
           </div>
 
           {source && source.chapters.length > 1 && (
-            <div className="space-y-2 rounded-lg bg-[#121419] p-3.5 border border-[rgba(236,224,200,0.09)]">
+            <div className="space-y-2 rounded-lg border border-[rgba(236,224,200,0.09)] bg-[#121419] p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label
                   htmlFor={`${idPrefix}-spoiler-select`}
@@ -340,7 +379,7 @@ export default function StoryStudio({ lore, onLoreChange, idPrefix = 'story' }: 
               </div>
               <p className="text-[11px] text-[#767a88]">
                 {lockedChapters > 0
-                  ? `Capítulos após "${source.chapters[source.chapterLimit - 1]?.title}" ficam completamente ignorados pelo extrator e pelo Mestre.`
+                  ? `Capítulos após "${source.chapters[source.chapterLimit - 1]?.title}" ficam completamente fora do índice BM25 e da IA.`
                   : 'Todos os capítulos detectados estão liberados para a campanha.'}
               </p>
             </div>

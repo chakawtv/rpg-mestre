@@ -1,5 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { ARCHETYPE_PRESETS } from './core/rules/characters';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ALL_ARCHETYPE_PRESETS,
+  getArchetypesForTone,
+} from './core/rules/characters';
 import {
   deleteHostedRoom,
   formatRelativeTime,
@@ -19,7 +22,13 @@ import RuleSelector from './components/RuleSelector';
 import GameTable from './components/GameTable';
 import type { Attribute, LorePack, RuleProfileId } from './types';
 
-export default function OnlineApp({ onBack }: { onBack: () => void }) {
+export default function OnlineApp({
+  onBack,
+  aiEnabled = false,
+}: {
+  onBack: () => void;
+  aiEnabled?: boolean;
+}) {
   const session = useRef<Session | null>(null);
   const urlCode = new URLSearchParams(location.search).get('sala') ?? '';
   const lastGuest = loadGuestSession();
@@ -41,6 +50,14 @@ export default function OnlineApp({ onBack }: { onBack: () => void }) {
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
+
+  const hostArchetypes = useMemo(() => getArchetypesForTone(lore?.tone), [lore?.tone]);
+
+  useEffect(() => {
+    if (!hostArchetypes.some((a) => a.name === hostArchetype)) {
+      setHostArchetype(hostArchetypes[0].name);
+    }
+  }, [hostArchetypes, hostArchetype]);
 
   useEffect(() => () => session.current?.close(), []);
 
@@ -137,7 +154,9 @@ export default function OnlineApp({ onBack }: { onBack: () => void }) {
         state={snap.state}
         error={error}
         info={info}
-        onAct={(action: string, attr: Attribute) => session.current?.act(action, attr)}
+        onAct={(action: string, attr: Attribute, itemName?: string, autoAttr?: boolean) =>
+          session.current?.act(action, attr, itemName, autoAttr)
+        }
         onExit={handleLeave}
         online={{
           code,
@@ -167,7 +186,7 @@ export default function OnlineApp({ onBack }: { onBack: () => void }) {
                 Salas salvas neste aparelho
               </h2>
               <p className="text-xs text-[#a8abb6]">
-                Se você fechou a aba ou recarregou a página, reabra a sala com todas as fichas, história e turno preservados.
+                Se você fechou a aba ou recarregou a página, reabra a sala com todas as fichas, tokens, história, fatos e turno preservados.
               </p>
             </div>
           </div>
@@ -245,7 +264,6 @@ export default function OnlineApp({ onBack }: { onBack: () => void }) {
         </div>
       )}
 
-      {/* Entrar com código (destaque imediato se vier via link ?sala=) */}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(290px,0.9fr)]">
         {/* Criar nova sala */}
         <section
@@ -255,13 +273,13 @@ export default function OnlineApp({ onBack }: { onBack: () => void }) {
         >
           <div>
             <div className="font-mono-code text-[10px] uppercase tracking-[0.14em] text-[#d6a354]">
-              Anfitrião · Navegador comanda os dados
+              Anfitrião · Dados, Mini-RAG e IA
             </div>
             <h2 className="mt-0.5 font-serif-editorial text-2xl font-semibold text-[#f3efe6]">
               Criar nova sala P2P
             </h2>
             <p className="mt-1 text-sm text-[#a8abb6]">
-              Gera um código de 5 letras e salva a campanha automaticamente neste aparelho.
+              Gera um código de 5 letras, protege as fichas por token e mantém reconexão automática.
             </p>
           </div>
 
@@ -285,7 +303,7 @@ export default function OnlineApp({ onBack }: { onBack: () => void }) {
                 value={hostArchetype}
                 onChange={(e) => setHostArchetype(e.target.value)}
               >
-                {ARCHETYPE_PRESETS.map((a) => (
+                {hostArchetypes.map((a) => (
                   <option key={a.name} value={a.name}>
                     {a.label}
                   </option>
@@ -318,7 +336,12 @@ export default function OnlineApp({ onBack }: { onBack: () => void }) {
 
           <div className="border-t border-[rgba(236,224,200,0.1)]" />
 
-          <StoryStudio lore={lore} onLoreChange={setLore} idPrefix="online" />
+          <StoryStudio
+            lore={lore}
+            onLoreChange={setLore}
+            idPrefix="online"
+            aiEnabled={aiEnabled}
+          />
 
           <div className="border-t border-[rgba(236,224,200,0.1)]" />
 
@@ -363,7 +386,7 @@ export default function OnlineApp({ onBack }: { onBack: () => void }) {
               Entrar com código
             </h2>
             <p className="mt-1 text-sm text-[#a8abb6]">
-              Se o anfitrião reabriu a sala salva, use o mesmo nome para recuperar sua ficha exata.
+              Seu navegador salva um token de sessão e tenta reconectar sozinho se a tela apagar no celular.
             </p>
           </div>
 
@@ -400,9 +423,9 @@ export default function OnlineApp({ onBack }: { onBack: () => void }) {
               value={guestArchetype}
               onChange={(e) => setGuestArchetype(e.target.value)}
             >
-              {ARCHETYPE_PRESETS.map((a) => (
+              {ALL_ARCHETYPE_PRESETS.map((a) => (
                 <option key={a.name} value={a.name}>
-                  {a.label}
+                  {a.label} ({a.category})
                 </option>
               ))}
             </select>
@@ -419,7 +442,7 @@ export default function OnlineApp({ onBack }: { onBack: () => void }) {
           </button>
 
           <div className="rounded-xl border border-[rgba(236,224,200,0.08)] bg-[#121419] p-3 text-xs leading-relaxed text-[#767a88]">
-            Dica: a conexão é direta navegador-para-navegador (WebRTC). Em redes 4G ou corporativas muito restritivas, o firewall pode bloquear a sinalização.
+            Dica: a conexão usa múltiplos servidores STUN e reconexão em segundo plano. Apenas em redes 4G/corporativas com bloqueio estrito de UDP é necessário servidor TURN.
           </div>
         </section>
       </div>
