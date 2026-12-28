@@ -1,12 +1,29 @@
 import Peer, { type DataConnection } from 'peerjs';
 import { MockNarrator } from '../narrator/MockNarrator';
-import type { Attribute, RuleProfileId } from '../../types';
-import { act, createRoom, genCode, joinRoom, startGame, type Phase, type Room } from './room';
-import type { GameState } from '../../types';
+import type { Attribute, GameState, LorePack, RuleProfileId } from '../../types';
+import {
+  replaceHostedRoomCode,
+  saveGuestSession,
+  saveHostedRoom,
+  type SavedRoom,
+} from '../storage/campaignCache';
+import {
+  act,
+  createRoom,
+  genCode,
+  joinRoom,
+  restoreRoom,
+  startGame,
+  toSavedRoom,
+  type Phase,
+  type Room,
+} from './room';
 
 export interface Snapshot {
   phase: Phase;
   hostId: string;
+  maxPlayers: number;
+  connectedIds: string[];
   state: GameState;
 }
 
@@ -14,6 +31,7 @@ export interface Snapshot {
 export interface Session {
   code: string;
   you: string;
+  isHost: boolean;
   start(): void;
   act(action: string, attr: Attribute): void;
   close(): void;
@@ -22,43 +40,109 @@ export interface Session {
 interface Handlers {
   onState(s: Snapshot): void;
   onError(msg: string): void;
+  onInfo?(msg: string): void;
+  onCodeChange?(code: string): void;
+}
+
+export interface HostOptions {
+  name: string;
+  archetype?: string;
+  maxPlayers?: number;
+  rules: RuleProfileId | 'auto';
+  lore?: LorePack | null;
 }
 
 const PREFIX = 'rpgmestre-';
 const narrator = new MockNarrator();
 
-/**
- * Anfitrião: seu navegador é a "autoridade" (dados, narrador, turnos).
- * Convidados conectam por WebRTC (PeerJS) usando o código da sala.
- */
-export function hostSession(name: string, rules: RuleProfileId | 'auto', h: Handlers): Promise<Session> {
+function mountHostPeer(
+  initialRoom: Room,
+  preferredCode: string | null,
+  h: Handlers,
+  opts: { allowRotateOnUnavailable: boolean; originalSavedCode?: string },
+): Promise<Session> {
   return new Promise((resolve, reject) => {
-    const tryOpen = (attempt: number) => {
-      const code = genCode(() => false);
-      const peer = new Peer(PREFIX + code);
-      const room: Room = createRoom(code, name, rules);
-      const conns = new Map<DataConnection, string>(); // conn → playerId
+    const room = initialRoom;
+    const conns = new Map<DataConnection, string>();
+    let activePeer: Peer | null = null;
+    let settled = false;
+    let retriedSameCode = false;
 
-      const snapshot = (): Snapshot => ({ phase: room.phase, hostId: room.hostId, state: room.state });
-      const broadcast = () => {
-        h.onState(snapshot());
-        for (const c of conns.keys()) if (c.open) c.send({ t: 'state', ...snapshot() });
-      };
+    const getConnectedIds = () => [room.hostId, ...Array.from(new Set(conns.values()))];
+    const snapshot = (): Snapshot => ({
+      phase: room.phase,
+      hostId: room.hostId,
+      maxPlayers: room.maxPlayers,
+      connectedIds: getConnectedIds(),
+      state: room.state,
+    });
+
+    const persist = () => {
+      saveHostedRoom(toSavedRoom(room));
+    };
+
+    const broadcast = () => {
+      persist();
+      const snap = snapshot();
+      h.onState(snap);
+      for (const c of conns.keys()) {
+        if (c.open) c.send({ t: 'state', ...snap });
+      }
+    };
+
+    const openWithCode = (code: string, attempt: number) => {
+      const peer = new Peer(PREFIX + code);
+      activePeer = peer;
+      room.code = code;
 
       peer.on('error', (e: { type?: string }) => {
-        if (e.type === 'unavailable-id' && attempt < 5) return tryOpen(attempt + 1);
-        h.onError('Erro de conexão P2P: ' + (e.type ?? 'desconhecido'));
-        reject(e);
+        if (e.type === 'unavailable-id' && !settled) {
+          peer.destroy();
+          if (preferredCode && code === preferredCode && !retriedSameCode) {
+            retriedSameCode = true;
+            h.onInfo?.(`Código ${code} ainda liberando no servidor; tentando reconectar…`);
+            setTimeout(() => openWithCode(code, attempt + 1), 1500);
+            return;
+          }
+          if (opts.allowRotateOnUnavailable && attempt < 5) {
+            const newCode = genCode(() => false);
+            if (opts.originalSavedCode && newCode !== opts.originalSavedCode) {
+              h.onInfo?.(
+                `O código ${opts.originalSavedCode} ainda estava ocupado. A sala foi reaberta com o novo código ${newCode}, mantendo todo o progresso salvo.`,
+              );
+            }
+            openWithCode(newCode, attempt + 1);
+            return;
+          }
+        }
+        const msg = 'Erro de conexão P2P: ' + (e.type ?? 'desconhecido');
+        h.onError(msg);
+        if (!settled) {
+          settled = true;
+          reject(e);
+        }
       });
 
       peer.on('connection', (conn) => {
         conn.on('data', async (raw) => {
-          const m = raw as { t: string; name?: string; action?: string; attr?: Attribute };
+          const m = raw as {
+            t: string;
+            name?: string;
+            archetype?: string;
+            action?: string;
+            attr?: Attribute;
+          };
           if (m.t === 'join') {
-            const r = joinRoom(room, String(m.name ?? '').trim().slice(0, 20) || 'Convidado');
-            if ('error' in r) return conn.send({ t: 'error', msg: r.error });
+            const r = joinRoom(room, String(m.name ?? '').trim().slice(0, 24) || 'Convidado', m.archetype);
+            if ('error' in r) {
+              conn.send({ t: 'error', msg: r.error });
+              return;
+            }
             conns.set(conn, r.playerId);
-            conn.send({ t: 'joined', code, you: r.playerId });
+            conn.send({ t: 'joined', code: room.code, you: r.playerId });
+            if (r.reconnected) {
+              h.onInfo?.(`${String(m.name ?? 'Jogador').trim()} reconectou à ficha salva.`);
+            }
             broadcast();
             return;
           }
@@ -74,14 +158,25 @@ export function hostSession(name: string, rules: RuleProfileId | 'auto', h: Hand
             else broadcast();
           }
         });
-        conn.on('close', () => conns.delete(conn));
+        conn.on('close', () => {
+          if (conns.delete(conn)) broadcast();
+        });
       });
 
       peer.on('open', () => {
+        if (settled) return;
+        settled = true;
+        if (opts.originalSavedCode && room.code !== opts.originalSavedCode) {
+          replaceHostedRoomCode(opts.originalSavedCode, toSavedRoom(room));
+          h.onCodeChange?.(room.code);
+        } else {
+          persist();
+        }
         h.onState(snapshot());
         resolve({
-          code,
+          code: room.code,
           you: room.hostId,
+          isHost: true,
           start() {
             const e = startGame(room, room.hostId);
             if (e) h.onError(e);
@@ -92,48 +187,106 @@ export function hostSession(name: string, rules: RuleProfileId | 'auto', h: Hand
             if (e) h.onError(e);
             else broadcast();
           },
-          close: () => peer.destroy(),
+          close: () => {
+            persist();
+            activePeer?.destroy();
+          },
         });
       });
     };
-    tryOpen(0);
+
+    const startCode = preferredCode ?? genCode(() => false);
+    openWithCode(startCode, 0);
+  });
+}
+
+/**
+ * Anfitrião: seu navegador é a "autoridade" (dados, narrador, turnos) e salva a sala em cache.
+ */
+export function hostSession(options: HostOptions, h: Handlers): Promise<Session> {
+  const code = genCode(() => false);
+  const room = createRoom(code, options.name, options.rules, {
+    archetype: options.archetype,
+    maxPlayers: options.maxPlayers,
+    lore: options.lore ?? null,
+  });
+  return mountHostPeer(room, code, h, { allowRotateOnUnavailable: true });
+}
+
+/**
+ * Reabre uma sala salva no cache do anfitrião, preservando fichas, história, turno e log.
+ */
+export function resumeHostedSession(
+  saved: SavedRoom,
+  h: Handlers,
+  opts: { forceNewCode?: boolean } = {},
+): Promise<Session> {
+  const room = restoreRoom(saved);
+  const targetCode = opts.forceNewCode ? null : room.code;
+  return mountHostPeer(room, targetCode, h, {
+    allowRotateOnUnavailable: true,
+    originalSavedCode: saved.code,
   });
 }
 
 /** Convidado: conecta ao anfitrião pelo código e só envia intenções; o estado vem do anfitrião. */
-export function joinSession(code: string, name: string, h: Handlers): Promise<Session> {
+export function joinSession(
+  code: string,
+  name: string,
+  h: Handlers,
+  archetype?: string,
+): Promise<Session> {
   return new Promise((resolve, reject) => {
     const peer = new Peer();
     const roomCode = code.trim().toUpperCase();
     let settled = false;
+
     const fail = (msg: string) => {
       h.onError(msg);
-      if (!settled) { settled = true; peer.destroy(); reject(new Error(msg)); }
+      if (!settled) {
+        settled = true;
+        peer.destroy();
+        reject(new Error(msg));
+      }
     };
     const timer = setTimeout(() => fail('Sala não encontrada ou anfitrião offline.'), 12000);
 
     peer.on('error', (e: { type?: string }) =>
-      fail(e.type === 'peer-unavailable' ? 'Sala não encontrada.' : 'Erro de conexão P2P: ' + (e.type ?? '')));
+      fail(
+        e.type === 'peer-unavailable'
+          ? 'Sala não encontrada ou anfitrião ainda não reabriu a mesa.'
+          : 'Erro de conexão P2P: ' + (e.type ?? ''),
+      ),
+    );
     peer.on('open', () => {
       const conn = peer.connect(PREFIX + roomCode, { reliable: true });
-      conn.on('open', () => conn.send({ t: 'join', name }));
-      conn.on('close', () => h.onError('Conexão com o anfitrião encerrada.'));
+      conn.on('open', () => conn.send({ t: 'join', name, archetype }));
+      conn.on('close', () => h.onError('Conexão com o anfitrião encerrada. Assim que ele reabrir a sala, entre novamente com seu nome.'));
       conn.on('data', (raw) => {
         const m = raw as { t: string; [k: string]: unknown };
         if (m.t === 'joined' && !settled) {
           settled = true;
           clearTimeout(timer);
+          saveGuestSession({ code: roomCode, name, archetype: archetype ?? 'Guerreiro' });
           resolve({
             code: roomCode,
             you: m.you as string,
+            isHost: false,
             start: () => conn.send({ t: 'start' }),
             act: (action, attr) => conn.send({ t: 'act', action, attr }),
             close: () => peer.destroy(),
           });
         } else if (m.t === 'state') {
-          h.onState({ phase: m.phase as Phase, hostId: m.hostId as string, state: m.state as GameState });
+          h.onState({
+            phase: m.phase as Phase,
+            hostId: m.hostId as string,
+            maxPlayers: typeof m.maxPlayers === 'number' ? m.maxPlayers : 4,
+            connectedIds: Array.isArray(m.connectedIds) ? (m.connectedIds as string[]) : [],
+            state: m.state as GameState,
+          });
         } else if (m.t === 'error') {
-          if (!settled) fail(String(m.msg)); else h.onError(String(m.msg));
+          if (!settled) fail(String(m.msg));
+          else h.onError(String(m.msg));
         }
       });
     });

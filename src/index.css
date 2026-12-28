@@ -1,1 +1,157 @@
 @import "tailwindcss";
+
+:root {
+  --bg-canvas: #101114;
+  --bg-surface: #17191e;
+  --bg-elevated: #1f2229;
+  --border-subtle: rgba(236, 224, 200, 0.11);
+  --border-strong: rgba(214, 163, 84, 0.44);
+  --accent-gold: #d6a354;
+  --accent-gold-hover: #e3b56b;
+  --accent-ink: #17130c;
+  --vital-green: #4c9f75;
+  --danger-red: #cf5454;
+  --warn-amber: #d98a3c;
+  --text-primary: #f3efe6;
+  --text-secondary: #a8abb6;
+  --text-muted: #767a88;
+}
+
+@layer base {
+  html {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    color-scheme: dark;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background:
+      radial-gradient(920px 440px at 14% -8%, rgba(214, 163, 84, 0.09), transparent 62%),
+      radial-gradient(760px 380px at 88% -6%, rgba(76, 159, 117, 0.06), transparent 60%),
+      linear-gradient(180deg, #121318 0%, #101114 55%, #0e0f12 100%);
+    color: var(--text-primary);
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+
+  select option {
+    background-color: #17191e;
+    color: #f3efe6;
+  }
+}
+
+.font-serif-editorial {
+  font-family: "Newsreader", Georgia, serif;
+}
+
+.font-mono-code {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+.surface-panel {
+  background: linear-gradient(180deg, rgba(28, 31, 38, 0.88) 0%, rgba(21, 23, 28, 0.94) 100%);
+  border: 1px solid var(--border-subtle);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 245, 224, 0.05),
+    0 10px 28px rgba(0, 0, 0, 0.28);
+}
+
+.surface-subtle {
+  background-color: rgba(255, 248, 232, 0.03);
+  border: 1px solid var(--border-subtle);
+}
+
+.btn-gold {
+  background: linear-gradient(180deg, #dfb166 0%, #cb9443 100%);
+  color: var(--accent-ink);
+  border: 1px solid rgba(255, 232, 189, 0.45);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.4),
+    0 6px 18px rgba(214, 163, 84, 0.18);
+  transition: transform 140ms ease, filter 140ms ease, box-shadow 140ms ease;
+}
+
+.btn-gold:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.55),
+    0 10px 22px rgba(214, 163, 84, 0.24);
+}
+
+.btn-gold:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.btn-ghost {
+  background-color: rgba(255, 248, 232, 0.045);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background-color: rgba(255, 248, 232, 0.09);
+  border-color: rgba(236, 224, 200, 0.24);
+}
+
+.field-input {
+  background-color: #121419;
+  color: var(--text-primary);
+  border: 1px solid rgba(236, 224, 200, 0.14);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.field-input::placeholder {
+  color: var(--text-muted);
+}
+
+.field-input:focus {
+  outline: none;
+  border-color: var(--accent-gold);
+  box-shadow: 0 0 0 3px rgba(214, 163, 84, 0.15);
+}
+
+.range-gold {
+  accent-color: var(--accent-gold);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .animate-fade-in {
+    animation: fadeIn 220ms ease-out both;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.chronicle-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.chronicle-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.chronicle-scroll::-webkit-scrollbar-thumb {
+  background: rgba(236, 224, 200, 0.16);
+  border-radius: 999px;
+}

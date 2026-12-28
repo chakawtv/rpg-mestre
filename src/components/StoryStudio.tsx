@@ -1,0 +1,408 @@
+import { useRef, useState } from 'react';
+import { cleanText, splitChapters, type Chapter } from '../core/parser/cleanText';
+import { readStoryFile } from '../core/parser/fileReader';
+import { extractLore } from '../core/lore/extractLore';
+import { SAMPLE_STORIES, type SampleStory } from '../core/lore/sampleStories';
+import { PROFILES } from '../core/rules/profiles';
+import type { LorePack } from '../types';
+
+interface StoryStudioProps {
+  lore: LorePack | null;
+  onLoreChange: (lore: LorePack | null) => void;
+  idPrefix?: string;
+}
+
+interface LoadedSource {
+  title: string;
+  sourceName?: string;
+  chapters: Chapter[];
+  chapterLimit: number;
+  pageCount?: number;
+}
+
+export default function StoryStudio({ lore, onLoreChange, idPrefix = 'story' }: StoryStudioProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [source, setSource] = useState<LoadedSource | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [showPaste, setShowPaste] = useState(false);
+  const [pasteTitle, setPasteTitle] = useState('');
+  const [pasteText, setPasteText] = useState('');
+  const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
+
+  const applyStory = (title: string, rawText: string, sourceName?: string, pageCount?: number) => {
+    const cleaned = cleanText(rawText);
+    const chapters = splitChapters(cleaned);
+    if (chapters.length === 0) {
+      throw new Error('Não foi possível identificar texto válido neste arquivo.');
+    }
+    const defaultLimit = chapters.length;
+    const nextSource: LoadedSource = {
+      title,
+      sourceName,
+      chapters,
+      chapterLimit: defaultLimit,
+      pageCount,
+    };
+    setSource(nextSource);
+    const extracted = extractLore({
+      title,
+      sourceName,
+      chapters,
+      chapterLimit: defaultLimit,
+    });
+    onLoreChange(extracted);
+    setShowPaste(false);
+    setError('');
+    setStatus('');
+  };
+
+  const handleFile = async (file: File) => {
+    setError('');
+    setStatus('Preparando leitura do arquivo…');
+    try {
+      const result = await readStoryFile(file, (msg) => setStatus(msg));
+      applyStory(result.title, result.rawText, result.sourceName, result.pageCount);
+    } catch (err) {
+      setStatus('');
+      setError(err instanceof Error ? err.message : 'Falha ao ler o arquivo selecionado.');
+    }
+  };
+
+  const handleSample = (sample: SampleStory) => {
+    setError('');
+    try {
+      applyStory(sample.title, sample.rawText, 'Exemplo integrado');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao carregar exemplo.');
+    }
+  };
+
+  const handlePasteSubmit = () => {
+    setError('');
+    if (pasteText.trim().length < 20) {
+      setError('Cole pelo menos um parágrafo curto (20+ caracteres) para gerar a campanha.');
+      return;
+    }
+    try {
+      applyStory(pasteTitle.trim() || 'História Colada', pasteText, 'Texto colado');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao processar o texto colado.');
+    }
+  };
+
+  const handleLimitChange = (newLimit: number) => {
+    if (!source) return;
+    const clamped = Math.max(1, Math.min(newLimit, source.chapters.length));
+    const nextSource = { ...source, chapterLimit: clamped };
+    setSource(nextSource);
+    onLoreChange(
+      extractLore({
+        title: source.title,
+        sourceName: source.sourceName,
+        chapters: source.chapters,
+        chapterLimit: clamped,
+      }),
+    );
+  };
+
+  const handleRemove = () => {
+    setSource(null);
+    setError('');
+    setStatus('');
+    onLoreChange(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const activeLore = lore;
+  const lockedChapters = source ? Math.max(0, source.chapters.length - source.chapterLimit) : 0;
+
+  return (
+    <section className="space-y-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h2 className="font-serif-editorial text-xl font-semibold text-[#f3efe6]">
+            Fonte da História
+          </h2>
+          <p className="text-sm text-[#a8abb6]">
+            Suba um livro ou fanfic em PDF, TXT, MD ou HTML. Tudo é processado no seu navegador.
+          </p>
+        </div>
+        {!activeLore && (
+          <button
+            type="button"
+            onClick={() => setShowPaste((v) => !v)}
+            className="btn-ghost rounded-lg px-3 py-1.5 text-xs font-medium"
+          >
+            {showPaste ? 'Fechar texto' : 'Colar texto'}
+          </button>
+        )}
+      </div>
+
+      {!activeLore ? (
+        <div className="space-y-3">
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              const file = e.dataTransfer.files?.[0];
+              if (file) void handleFile(file);
+            }}
+            className={`rounded-xl border border-dashed p-5 text-center transition-colors ${
+              dragging
+                ? 'border-[#d6a354] bg-[#d6a354]/10'
+                : 'border-[rgba(236,224,200,0.2)] bg-[#13151a]'
+            }`}
+          >
+            <input
+              ref={fileInputRef}
+              id={`${idPrefix}-file-input`}
+              type="file"
+              accept=".pdf,.txt,.md,.markdown,.html,.htm,application/pdf,text/plain,text/markdown,text/html"
+              className="sr-only"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void handleFile(file);
+              }}
+            />
+            <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-full border border-[rgba(214,163,84,0.35)] bg-[#d6a354]/10 text-[#d6a354]">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                <polyline points="14 2 14 8 20 8" />
+                <line x1="12" y1="18" x2="12" y2="12" />
+                <polyline points="9 15 12 12 15 15" />
+              </svg>
+            </div>
+            <p className="text-sm font-medium text-[#f3efe6]">
+              Arraste seu arquivo aqui ou escolha do aparelho
+            </p>
+            <p className="mt-1 text-xs text-[#767a88]">
+              Aceita .PDF (texto selecionável), .TXT, .MD e .HTML
+            </p>
+            <div className="mt-3 flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                id={`${idPrefix}-upload-btn`}
+                onClick={() => fileInputRef.current?.click()}
+                className="btn-gold rounded-lg px-4 py-2 text-xs font-semibold"
+              >
+                Selecionar arquivo
+              </button>
+            </div>
+            {status && (
+              <p className="mt-3 font-mono-code text-xs text-[#d6a354]" aria-live="polite">
+                {status}
+              </p>
+            )}
+          </div>
+
+          {showPaste && (
+            <div className="surface-subtle animate-fade-in space-y-2.5 rounded-xl p-4">
+              <input
+                id={`${idPrefix}-paste-title`}
+                type="text"
+                className="field-input w-full rounded-lg px-3 py-2 text-sm"
+                placeholder="Título da história (opcional)"
+                value={pasteTitle}
+                onChange={(e) => setPasteTitle(e.target.value)}
+              />
+              <textarea
+                id={`${idPrefix}-paste-text`}
+                className="field-input w-full rounded-lg px-3 py-2 text-sm leading-relaxed"
+                rows={5}
+                placeholder="Cole aqui capítulos, resumo ou trechos de livro/fanfic…"
+                value={pasteText}
+                onChange={(e) => setPasteText(e.target.value)}
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowPaste(false)}
+                  className="btn-ghost rounded-lg px-3 py-1.5 text-xs"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  id={`${idPrefix}-paste-apply`}
+                  onClick={handlePasteSubmit}
+                  className="btn-gold rounded-lg px-3.5 py-1.5 text-xs font-semibold"
+                >
+                  Gerar Lore Pack
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#767a88]">
+              Ou teste agora com um exemplo pronto
+            </div>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {SAMPLE_STORIES.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  id={`${idPrefix}-sample-${s.id}`}
+                  onClick={() => handleSample(s)}
+                  className="btn-ghost flex flex-col items-start rounded-xl px-3.5 py-3 text-left"
+                >
+                  <span className="font-mono-code text-[10px] uppercase tracking-wider text-[#d6a354]">
+                    {s.badge}
+                  </span>
+                  <span className="mt-1 font-serif-editorial text-base font-semibold text-[#f3efe6]">
+                    {s.title}
+                  </span>
+                  <span className="mt-1 text-xs leading-snug text-[#a8abb6]">{s.blurb}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="surface-subtle animate-fade-in space-y-4 rounded-xl p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[rgba(236,224,200,0.1)] pb-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono-code rounded border border-[rgba(76,159,117,0.4)] bg-[#4c9f75]/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#80cfab]">
+                  História ativa
+                </span>
+                <span className="font-mono-code text-[11px] text-[#a8abb6]">
+                  {activeLore.tone}
+                </span>
+                {source?.pageCount && (
+                  <span className="font-mono-code text-[11px] text-[#767a88]">
+                    {source.pageCount} pág.
+                  </span>
+                )}
+              </div>
+              <h3 className="mt-1.5 font-serif-editorial text-2xl font-semibold leading-tight text-[#f3efe6]">
+                {activeLore.title}
+              </h3>
+              <p className="mt-1 text-xs text-[#a8abb6]">
+                Regra sugerida:{' '}
+                <strong className="text-[#d6a354]">
+                  {PROFILES[activeLore.suggestedRules].name}
+                </strong>{' '}
+                · {activeLore.sourceName ?? 'Arquivo importado'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleRemove}
+              className="btn-ghost rounded-lg px-3 py-1.5 text-xs text-[#d7b5b5]"
+            >
+              Remover história
+            </button>
+          </div>
+
+          {source && source.chapters.length > 1 && (
+            <div className="space-y-2 rounded-lg bg-[#121419] p-3.5 border border-[rgba(236,224,200,0.09)]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor={`${idPrefix}-spoiler-select`}
+                  className="text-xs font-semibold uppercase tracking-wider text-[#d6a354]"
+                >
+                  Filtro Anti-Spoiler — Até qual capítulo você leu?
+                </label>
+                <span className="font-mono-code text-xs text-[#a8abb6]">
+                  {source.chapterLimit}/{source.chapters.length} ativos
+                  {lockedChapters > 0 ? ` · ${lockedChapters} bloqueado(s)` : ''}
+                </span>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
+                <input
+                  type="range"
+                  min={1}
+                  max={source.chapters.length}
+                  value={source.chapterLimit}
+                  onChange={(e) => handleLimitChange(Number(e.target.value))}
+                  className="range-gold w-full cursor-pointer"
+                  aria-label="Limite de capítulos anti-spoiler"
+                />
+                <select
+                  id={`${idPrefix}-spoiler-select`}
+                  className="field-input rounded-lg px-2.5 py-1.5 text-xs sm:max-w-[230px]"
+                  value={source.chapterLimit}
+                  onChange={(e) => handleLimitChange(Number(e.target.value))}
+                >
+                  {source.chapters.map((ch, idx) => (
+                    <option key={`${ch.title}-${idx}`} value={idx + 1}>
+                      {idx + 1}. {ch.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <p className="text-[11px] text-[#767a88]">
+                {lockedChapters > 0
+                  ? `Capítulos após "${source.chapters[source.chapterLimit - 1]?.title}" ficam completamente ignorados pelo extrator e pelo Mestre.`
+                  : 'Todos os capítulos detectados estão liberados para a campanha.'}
+              </p>
+            </div>
+          )}
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#767a88]">
+                Personagens detectados ({activeLore.npcs.length})
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {activeLore.npcs.map((n) => (
+                  <span
+                    key={n.id}
+                    className="rounded-md border border-[rgba(236,224,200,0.12)] bg-[#14161b] px-2.5 py-1 text-xs text-[#f3efe6]"
+                  >
+                    {n.name}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div>
+              <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#767a88]">
+                Locais e itens em jogo
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[...activeLore.locations.slice(0, 3), ...activeLore.items.slice(0, 2)].map((label) => (
+                  <span
+                    key={label}
+                    className="rounded-md border border-[rgba(214,163,84,0.22)] bg-[#d6a354]/8 px-2 py-1 text-xs text-[#e7cf9e]"
+                  >
+                    {label}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#767a88]">
+              Ganchos iniciais para o grupo
+            </div>
+            <ul className="space-y-1 text-xs leading-relaxed text-[#a8abb6]">
+              {activeLore.hooks.map((h) => (
+                <li key={h} className="flex gap-2">
+                  <span className="text-[#d6a354]">•</span>
+                  <span>{h}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-lg border border-[rgba(207,84,84,0.45)] bg-[#cf5454]/12 px-3.5 py-2.5 text-sm text-[#f4c7c7]"
+        >
+          {error}
+        </div>
+      )}
+    </section>
+  );
+}

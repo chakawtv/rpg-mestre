@@ -47,10 +47,18 @@ export interface NPC {
 }
 
 export interface LorePack {
+  title: string;
+  sourceName?: string;
+  chapterLimit: number;
+  totalChapters: number;
   setting: string;
   tone: string;
+  openingScene: string;
   npcs: NPC[];
   hooks: string[];
+  locations: string[];
+  items: string[];
+  passages: string[];
   suggestedRules: RuleProfileId;
 }
 
@@ -65,8 +73,18 @@ export interface RollResult {
 export interface LogEntry {
   turn: number;
   actor: string;
+  action?: string;
+  attribute?: Attribute;
   text: string;
   roll?: RollResult;
+  changes?: StateChange[];
+  kind?: 'prologue' | 'action' | 'master' | 'system';
+}
+
+export interface PendingChallenge {
+  attribute: Attribute;
+  difficulty: number;
+  reason: string;
 }
 
 export interface GameState {
@@ -78,6 +96,7 @@ export interface GameState {
   turn: number;
   seed: number;
   log: LogEntry[];
+  pendingChallenge?: PendingChallenge | null;
 }
 
 /** Alterações de estado que o narrador (LLM ou mock) pode pedir. Estritamente JSON. */
@@ -96,6 +115,6 @@ export interface NarratorRequest {
 
 export interface NarratorResponse {
   narration: string;
-  requestedTest: { attribute: Attribute; difficulty: number; reason: string } | null;
+  requestedTest: PendingChallenge | null;
   stateChanges: StateChange[];
 }

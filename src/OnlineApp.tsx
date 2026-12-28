@@ -1,111 +1,427 @@
 import { useEffect, useRef, useState } from 'react';
-import { PROFILE_LIST } from './core/rules/profiles';
-import type { Attribute, RuleProfileId } from './types';
-import { hostSession, joinSession, type Session, type Snapshot } from './core/multiplayer/p2p';
-
-const ATTRS: Attribute[] = ['forca', 'agilidade', 'mente', 'presenca'];
-const box = 'rounded-lg border border-slate-700 bg-slate-800 p-4';
+import { ARCHETYPE_PRESETS } from './core/rules/characters';
+import {
+  deleteHostedRoom,
+  formatRelativeTime,
+  listHostedRooms,
+  loadGuestSession,
+  type SavedRoom,
+} from './core/storage/campaignCache';
+import {
+  hostSession,
+  joinSession,
+  resumeHostedSession,
+  type Session,
+  type Snapshot,
+} from './core/multiplayer/p2p';
+import StoryStudio from './components/StoryStudio';
+import RuleSelector from './components/RuleSelector';
+import GameTable from './components/GameTable';
+import type { Attribute, LorePack, RuleProfileId } from './types';
 
 export default function OnlineApp({ onBack }: { onBack: () => void }) {
   const session = useRef<Session | null>(null);
-  const [name, setName] = useState('');
-  const [codeInput, setCodeInput] = useState(new URLSearchParams(location.search).get('sala') ?? '');
-  const [rules, setRules] = useState<RuleProfileId | 'auto'>('d20_light');
+  const urlCode = new URLSearchParams(location.search).get('sala') ?? '';
+  const lastGuest = loadGuestSession();
+
+  const [savedRooms, setSavedRooms] = useState<SavedRoom[]>(() => listHostedRooms());
+  const [hostName, setHostName] = useState('');
+  const [hostArchetype, setHostArchetype] = useState('Guerreiro');
+  const [maxPlayers, setMaxPlayers] = useState(4);
+  const [rules, setRules] = useState<RuleProfileId | 'auto'>('auto');
+  const [lore, setLore] = useState<LorePack | null>(null);
+
+  const [guestName, setGuestName] = useState(() => lastGuest?.name ?? '');
+  const [guestArchetype, setGuestArchetype] = useState(() => lastGuest?.archetype ?? 'Ladino');
+  const [codeInput, setCodeInput] = useState(() => urlCode || lastGuest?.code || '');
+
   const [code, setCode] = useState('');
   const [you, setYou] = useState('');
   const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState('');
-  const [attr, setAttr] = useState<Attribute>('forca');
-  const [action, setAction] = useState('Abrir a porta trancada');
+  const [info, setInfo] = useState('');
 
   useEffect(() => () => session.current?.close(), []);
 
-  const handlers = { onState: (s: Snapshot) => setSnap(s), onError: (m: string) => setError(m) };
-  const attach = (s: Session) => { session.current = s; setCode(s.code); setYou(s.you); };
-  const create = () => {
-    setError('');
-    if (!name.trim()) return setError('Informe seu nome.');
-    hostSession(name.trim(), rules, handlers).then(attach).catch(() => {});
-  };
-  const join = () => {
-    setError('');
-    if (!name.trim()) return setError('Informe seu nome.');
-    joinSession(codeInput, name.trim(), handlers).then(attach).catch(() => {});
-  };
-  const send = (m: { t: 'start' } | { t: 'act'; action: string; attr: Attribute }) =>
-    m.t === 'start' ? session.current?.start() : session.current?.act(m.action, m.attr);
+  const refreshSaved = () => setSavedRooms(listHostedRooms());
 
-  if (!snap) {
+  const makeHandlers = () => ({
+    onState: (s: Snapshot) => {
+      setSnap(s);
+      setConnecting(false);
+    },
+    onError: (m: string) => {
+      setError(m);
+      setConnecting(false);
+    },
+    onInfo: (m: string) => setInfo(m),
+    onCodeChange: (newCode: string) => setCode(newCode),
+  });
+
+  const attach = (s: Session) => {
+    session.current = s;
+    setCode(s.code);
+    setYou(s.you);
+    setConnecting(false);
+    refreshSaved();
+  };
+
+  const handleCreateRoom = () => {
+    setError('');
+    setInfo('');
+    if (!hostName.trim()) {
+      setError('Informe o nome do anfitrião para criar a sala.');
+      return;
+    }
+    setConnecting(true);
+    hostSession(
+      {
+        name: hostName.trim(),
+        archetype: hostArchetype,
+        maxPlayers,
+        rules,
+        lore,
+      },
+      makeHandlers(),
+    )
+      .then(attach)
+      .catch(() => setConnecting(false));
+  };
+
+  const handleReopenRoom = (saved: SavedRoom) => {
+    setError('');
+    setInfo(`Reabrindo sala ${saved.code} com os últimos dados salvos…`);
+    setConnecting(true);
+    resumeHostedSession(saved, makeHandlers())
+      .then(attach)
+      .catch(() => setConnecting(false));
+  };
+
+  const handleDeleteRoom = (roomCode: string) => {
+    deleteHostedRoom(roomCode);
+    refreshSaved();
+  };
+
+  const handleJoinRoom = () => {
+    setError('');
+    setInfo('');
+    if (!guestName.trim()) {
+      setError('Informe seu nome para entrar ou reconectar à sala.');
+      return;
+    }
+    if (codeInput.trim().length < 4) {
+      setError('Digite o código da sala compartilhado pelo anfitrião.');
+      return;
+    }
+    setConnecting(true);
+    joinSession(codeInput.trim(), guestName.trim(), makeHandlers(), guestArchetype)
+      .then(attach)
+      .catch(() => setConnecting(false));
+  };
+
+  const handleLeave = () => {
+    session.current?.close();
+    session.current = null;
+    setSnap(null);
+    setCode('');
+    setYou('');
+    setInfo('');
+    setError('');
+    refreshSaved();
+  };
+
+  if (snap) {
     return (
-      <div className={`${box} max-w-xl space-y-3`}>
-        <input className="w-full rounded bg-slate-700 p-2" placeholder="Seu nome" value={name} onChange={(e) => setName(e.target.value)} />
-        <div className="space-y-2 border-t border-slate-700 pt-3">
-          <div className="font-semibold">Criar sala</div>
-          <select className="w-full rounded bg-slate-700 p-2" value={rules} onChange={(e) => setRules(e.target.value as RuleProfileId | 'auto')}>
-            {PROFILE_LIST.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-          <button onClick={create} className="rounded bg-indigo-600 px-4 py-2 font-semibold">Criar e gerar código</button>
-        </div>
-        <div className="space-y-2 border-t border-slate-700 pt-3">
-          <div className="font-semibold">Entrar com código</div>
-          <input className="w-full rounded bg-slate-700 p-2 uppercase tracking-widest" placeholder="ABCDE" value={codeInput} onChange={(e) => setCodeInput(e.target.value)} />
-          <button onClick={join} className="rounded bg-emerald-600 px-4 py-2 font-semibold">Entrar</button>
-        </div>
-        {error && <div className="text-red-400">{error}</div>}
-        <button onClick={onBack} className="text-sm text-slate-400 underline">← Modo local</button>
-      </div>
+      <GameTable
+        state={snap.state}
+        error={error}
+        info={info}
+        onAct={(action: string, attr: Attribute) => session.current?.act(action, attr)}
+        onExit={handleLeave}
+        online={{
+          code,
+          phase: snap.phase,
+          you,
+          hostId: snap.hostId,
+          maxPlayers: snap.maxPlayers,
+          connectedIds: snap.connectedIds,
+          onStart: () => session.current?.start(),
+          onLeave: handleLeave,
+        }}
+      />
     );
   }
 
-  const { state, phase, hostId } = snap;
-  const myTurn = state.players[state.activeIndex]?.id === you;
-  const link = `${location.origin}${location.pathname}?sala=${code}`;
   return (
-    <div className="grid gap-4 md:grid-cols-2">
-      <div className="space-y-3">
-        <div className={box}>
-          Sala <b className="text-2xl tracking-widest">{code}</b>
-          <div className="break-all text-xs text-slate-400">{link}</div>
-          <button className="mt-1 text-sm underline" onClick={() => navigator.clipboard?.writeText(link)}>Copiar link</button>
-        </div>
-        <div className="text-sm text-slate-400">{state.rules.name} · Turno {state.turn}</div>
-        {state.players.map((p, i) => (
-          <div key={p.id} className={`${box} ${phase === 'playing' && i === state.activeIndex ? 'ring-2 ring-indigo-400' : ''}`}>
-            <div className="font-semibold">{p.name}{p.id === you && ' (você)'} <span className="text-slate-400">({p.archetype})</span></div>
-            <div>HP {p.hp}/{p.maxHp} {p.conditions.map((c) => <span key={c} className="ml-1 rounded bg-red-900 px-1 text-xs">{c}</span>)}</div>
-            <div className="text-sm text-slate-300">{ATTRS.map((a) => `${a} ${p.attributes[a]}`).join(' · ')}</div>
-            <div className="text-sm text-slate-400">🎒 {p.inventory.map((it) => `${it.name}×${it.qty}`).join(', ')}</div>
-          </div>
-        ))}
-      </div>
-      <div className="space-y-3">
-        <div className={`${box} space-y-2`}>
-          {phase === 'lobby' ? (
-            you === hostId
-              ? <button onClick={() => send({ t: 'start' })} className="rounded bg-indigo-600 px-4 py-2 font-semibold">Iniciar partida ({state.players.length} jogador(es))</button>
-              : <div>Aguardando o anfitrião iniciar…</div>
-          ) : myTurn ? (
-            <>
-              <div>Sua vez!</div>
-              <input className="w-full rounded bg-slate-700 p-2" value={action} onChange={(e) => setAction(e.target.value)} />
-              <select className="w-full rounded bg-slate-700 p-2" value={attr} onChange={(e) => setAttr(e.target.value as Attribute)}>
-                {ATTRS.map((a) => <option key={a}>{a}</option>)}
-              </select>
-              <button onClick={() => send({ t: 'act', action, attr })} className="rounded bg-indigo-600 px-4 py-2 font-semibold">Rolar e narrar</button>
-            </>
-          ) : (
-            <div>Vez de <b>{state.players[state.activeIndex]?.name}</b>…</div>
-          )}
-          {error && <div className="text-red-400">{error}</div>}
-        </div>
-        <div className={`${box} max-h-96 space-y-2 overflow-auto`}>
-          {[...state.log].reverse().map((l, i) => (
-            <div key={i} className="text-sm">
-              <b>T{l.turn} {l.actor}:</b> {l.text}
-              {l.roll && <div className="text-xs text-slate-400">🎲 [{l.roll.dice.join(',')}] {l.roll.modifier >= 0 ? '+' : ''}{l.roll.modifier} = {l.roll.total} vs {l.roll.difficulty} · {l.roll.outcome}</div>}
+    <div className="animate-fade-in space-y-6">
+      {/* Salas salvas em cache do anfitrião */}
+      {savedRooms.length > 0 && (
+        <section className="surface-panel space-y-4 rounded-2xl border-[rgba(214,163,84,0.36)] p-5 sm:p-6">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <div className="font-mono-code text-[10px] uppercase tracking-[0.16em] text-[#d6a354]">
+                Cache do navegador · Retome de onde parou
+              </div>
+              <h2 className="mt-0.5 font-serif-editorial text-2xl font-semibold text-[#f3efe6]">
+                Salas salvas neste aparelho
+              </h2>
+              <p className="text-xs text-[#a8abb6]">
+                Se você fechou a aba ou recarregou a página, reabra a sala com todas as fichas, história e turno preservados.
+              </p>
             </div>
-          ))}
+          </div>
+
+          <div className="grid gap-3 md:grid-cols-2">
+            {savedRooms.map((r) => (
+              <div
+                key={r.code}
+                className="surface-subtle flex flex-col justify-between gap-3 rounded-xl p-4"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono-code rounded border border-[rgba(214,163,84,0.4)] bg-[#d6a354]/14 px-2 py-0.5 text-sm font-semibold tracking-[0.14em] text-[#f2cf8c]">
+                        {r.code}
+                      </span>
+                      <span className="rounded bg-[#121419] px-2 py-0.5 text-[10px] uppercase tracking-wider text-[#a8abb6]">
+                        {r.phase === 'playing' ? `Turno ${r.state.turn}` : 'Lobby'}
+                      </span>
+                    </div>
+                    <span className="font-mono-code text-[11px] text-[#767a88]">
+                      {formatRelativeTime(r.updatedAt)}
+                    </span>
+                  </div>
+                  <div className="font-serif-editorial text-lg font-semibold text-[#f3efe6]">
+                    {r.state.lore ? r.state.lore.title : 'Campanha Livre'}
+                  </div>
+                  <p className="text-xs text-[#a8abb6]">
+                    {r.state.rules.name} · Jogadores ({r.state.players.length}/{r.maxPlayers}):{' '}
+                    <span className="text-[#ded8cb]">
+                      {r.state.players.map((p) => p.name).join(', ')}
+                    </span>
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    id={`reopen-room-${r.code}`}
+                    disabled={connecting}
+                    onClick={() => handleReopenRoom(r)}
+                    className="btn-gold rounded-lg px-3.5 py-2 text-xs font-semibold"
+                  >
+                    Reabrir sala {r.code}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteRoom(r.code)}
+                    className="btn-ghost rounded-lg px-3 py-2 text-xs text-[#a8abb6] hover:text-[#f0a8a8]"
+                  >
+                    Excluir
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {(error || info) && (
+        <div className="space-y-2">
+          {info && (
+            <div className="rounded-xl border border-[rgba(214,163,84,0.35)] bg-[#d6a354]/10 px-4 py-2.5 text-sm text-[#f0d8a8]">
+              {info}
+            </div>
+          )}
+          {error && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[rgba(207,84,84,0.45)] bg-[#cf5454]/12 px-4 py-2.5 text-sm text-[#f4c7c7]"
+            >
+              {error}
+            </div>
+          )}
         </div>
+      )}
+
+      {/* Entrar com código (destaque imediato se vier via link ?sala=) */}
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(290px,0.9fr)]">
+        {/* Criar nova sala */}
+        <section
+          className={`surface-panel space-y-6 rounded-2xl p-5 sm:p-6 ${
+            urlCode ? 'order-2 lg:order-1' : 'order-1'
+          }`}
+        >
+          <div>
+            <div className="font-mono-code text-[10px] uppercase tracking-[0.14em] text-[#d6a354]">
+              Anfitrião · Navegador comanda os dados
+            </div>
+            <h2 className="mt-0.5 font-serif-editorial text-2xl font-semibold text-[#f3efe6]">
+              Criar nova sala P2P
+            </h2>
+            <p className="mt-1 text-sm text-[#a8abb6]">
+              Gera um código de 5 letras e salva a campanha automaticamente neste aparelho.
+            </p>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block space-y-1">
+              <span className="text-xs text-[#a8abb6]">Seu nome</span>
+              <input
+                id="host-name-input"
+                type="text"
+                className="field-input w-full rounded-xl px-3 py-2.5 text-sm"
+                placeholder="Ex.: Ana"
+                value={hostName}
+                onChange={(e) => setHostName(e.target.value)}
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-xs text-[#a8abb6]">Seu arquétipo</span>
+              <select
+                id="host-archetype-select"
+                className="field-input w-full rounded-xl px-3 py-2.5 text-sm"
+                value={hostArchetype}
+                onChange={(e) => setHostArchetype(e.target.value)}
+              >
+                {ARCHETYPE_PRESETS.map((a) => (
+                  <option key={a.name} value={a.name}>
+                    {a.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="space-y-2">
+            <span className="text-xs text-[#a8abb6]">Limite de jogadores na sala</span>
+            <div className="grid grid-cols-3 gap-2" role="group" aria-label="Limite de jogadores na sala">
+              {[2, 3, 4].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  id={`online-max-${n}`}
+                  aria-pressed={maxPlayers === n}
+                  onClick={() => setMaxPlayers(n)}
+                  className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-all ${
+                    maxPlayers === n
+                      ? 'border-[#d6a354] bg-[#d6a354]/16 text-[#f5e3be]'
+                      : 'border-[rgba(236,224,200,0.12)] bg-[#13151a] text-[#a8abb6] hover:border-[rgba(236,224,200,0.28)]'
+                  }`}
+                >
+                  Até {n} jogadores
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="border-t border-[rgba(236,224,200,0.1)]" />
+
+          <StoryStudio lore={lore} onLoreChange={setLore} idPrefix="online" />
+
+          <div className="border-t border-[rgba(236,224,200,0.1)]" />
+
+          <RuleSelector
+            value={rules}
+            onChange={setRules}
+            detectedRule={lore?.suggestedRules}
+            idPrefix="online-rule"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <button
+              type="button"
+              onClick={onBack}
+              className="text-xs text-[#a8abb6] underline underline-offset-2 hover:text-[#f3efe6]"
+            >
+              ← Voltar ao modo local
+            </button>
+            <button
+              type="button"
+              id="create-room-btn"
+              disabled={connecting}
+              onClick={handleCreateRoom}
+              className="btn-gold w-full rounded-xl px-6 py-3 text-sm font-semibold sm:w-auto"
+            >
+              {connecting ? 'Abrindo sala P2P…' : 'Criar sala e gerar código'}
+            </button>
+          </div>
+        </section>
+
+        {/* Entrar com código */}
+        <section
+          className={`surface-panel h-fit space-y-4 rounded-2xl p-5 sm:p-6 ${
+            urlCode ? 'order-1 border-[rgba(214,163,84,0.45)] lg:order-2' : 'order-2'
+          }`}
+        >
+          <div>
+            <div className="font-mono-code text-[10px] uppercase tracking-[0.14em] text-[#80cfab]">
+              Convidado · Entrar ou reconectar
+            </div>
+            <h2 className="mt-0.5 font-serif-editorial text-2xl font-semibold text-[#f3efe6]">
+              Entrar com código
+            </h2>
+            <p className="mt-1 text-sm text-[#a8abb6]">
+              Se o anfitrião reabriu a sala salva, use o mesmo nome para recuperar sua ficha exata.
+            </p>
+          </div>
+
+          <label className="block space-y-1">
+            <span className="text-xs text-[#a8abb6]">Código da sala</span>
+            <input
+              id="join-code-input"
+              type="text"
+              className="field-input font-mono-code w-full rounded-xl px-3.5 py-3 text-center text-lg font-semibold uppercase tracking-[0.26em]"
+              placeholder="ABCDE"
+              maxLength={8}
+              value={codeInput}
+              onChange={(e) => setCodeInput(e.target.value.toUpperCase())}
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs text-[#a8abb6]">Seu nome</span>
+            <input
+              id="join-name-input"
+              type="text"
+              className="field-input w-full rounded-xl px-3 py-2.5 text-sm"
+              placeholder="Ex.: Beto"
+              value={guestName}
+              onChange={(e) => setGuestName(e.target.value)}
+            />
+          </label>
+
+          <label className="block space-y-1">
+            <span className="text-xs text-[#a8abb6]">Arquétipo (para nova entrada)</span>
+            <select
+              id="join-archetype-select"
+              className="field-input w-full rounded-xl px-3 py-2.5 text-sm"
+              value={guestArchetype}
+              onChange={(e) => setGuestArchetype(e.target.value)}
+            >
+              {ARCHETYPE_PRESETS.map((a) => (
+                <option key={a.name} value={a.name}>
+                  {a.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <button
+            type="button"
+            id="join-room-btn"
+            disabled={connecting}
+            onClick={handleJoinRoom}
+            className="btn-gold w-full rounded-xl px-5 py-3 text-sm font-semibold"
+          >
+            {connecting ? 'Conectando…' : 'Entrar / Reconectar'}
+          </button>
+
+          <div className="rounded-xl border border-[rgba(236,224,200,0.08)] bg-[#121419] p-3 text-xs leading-relaxed text-[#767a88]">
+            Dica: a conexão é direta navegador-para-navegador (WebRTC). Em redes 4G ou corporativas muito restritivas, o firewall pode bloquear a sinalização.
+          </div>
+        </section>
       </div>
     </div>
   );
