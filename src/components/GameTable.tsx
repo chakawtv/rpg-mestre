@@ -246,6 +246,54 @@ export default function GameTable({
       {/* Corpo principal: Narrativa + Fichas */}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(290px,0.95fr)]">
         <div className="space-y-5">
+          {state.lore && (
+            <details
+              open={state.log.length <= 2}
+              className="surface-panel rounded-2xl p-5"
+            >
+              <summary className="cursor-pointer font-serif-editorial text-xl font-semibold text-[#f3efe6]">
+                Prévia da história
+              </summary>
+              <div className="mt-3 space-y-3 text-sm leading-relaxed text-[#c9ccd6]">
+                <p>
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#d6a354]">
+                    O que está acontecendo
+                  </span>
+                  <br />
+                  {state.lore.openingScene || state.lore.setting}
+                </p>
+                {state.lore.openingScene && state.lore.setting && (
+                  <p>
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[#d6a354]">
+                      O mundo
+                    </span>
+                    <br />
+                    {state.lore.setting}
+                  </p>
+                )}
+                {state.lore.tone && (
+                  <p className="text-xs text-[#a8abb6]">Tom da aventura: {state.lore.tone}</p>
+                )}
+                {state.lore.npcs.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#d6a354]">
+                      Rostos que você pode encontrar
+                    </div>
+                    <ul className="space-y-1">
+                      {state.lore.npcs.slice(0, 5).map((n) => (
+                        <li key={n.id} className="text-xs">
+                          <span className="font-semibold text-[#f3efe6]">{n.name}</span> — {n.goal}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="text-[11px] italic text-[#767a88]">
+                      Há mais por trás deles do que parece. Descubra jogando.
+                    </p>
+                  </div>
+                )}
+              </div>
+            </details>
+          )}
           {isLobby && online ? (
             <section className="surface-panel space-y-4 rounded-2xl p-5">
               <div>
