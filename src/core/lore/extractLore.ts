@@ -1,4 +1,4 @@
-import type { LorePack, NPC, RuleProfileId } from '../../types';
+import type { CanonicalChapterSummary, CanonicalStoryArc, LorePack, NPC, RuleProfileId } from '../../types';
 import { limitToChapter, type Chapter } from '../parser/cleanText';
 import { detectProfile } from '../rules/profiles';
 import { buildStoryChunks } from './storyRag';
@@ -417,16 +417,88 @@ function extractPassages(allowed: Chapter[]): string[] {
   return selected.slice(0, 12);
 }
 
+/** Detecta idioma predominante da obra (PT-BR ou Inglês) para configurar a voz automática. */
+export function detectStoryLanguage(text: string): 'pt-BR' | 'en-US' {
+  const tokens = text.toLowerCase().match(/[a-zà-ý]+/g) ?? [];
+  const enWords = new Set(['the', 'and', 'that', 'with', 'from', 'have', 'this', 'they', 'were', 'their', 'would', 'into', 'was', 'his', 'her']);
+  const ptWords = new Set(['que', 'não', 'nao', 'para', 'uma', 'com', 'por', 'mais', 'como', 'mas', 'dos', 'das', 'está', 'esta', 'foi', 'seu', 'sua']);
+  let en = 0;
+  let pt = 0;
+  for (const t of tokens) {
+    if (enWords.has(t)) en++;
+    if (ptWords.has(t)) pt++;
+  }
+  if (en >= 4 && en > pt * 1.35) return 'en-US';
+  return 'pt-BR';
+}
+
+function summarizeChapterText(text: string, maxLen = 240): string {
+  const sentences = splitSentences(text);
+  if (sentences.length === 0) return truncate(text, maxLen);
+  const picked = sentences.slice(0, 2).join(' ');
+  return truncate(picked, maxLen);
+}
+
+/** Monta o arco real da obra (capítulo a capítulo + desfecho) para revelação no final do Modo Descoberta. */
+export function buildCanonicalStory(chapters: Chapter[]): CanonicalStoryArc {
+  const n = chapters.length;
+  if (n === 0) {
+    return { overview: 'Sem texto disponível.', chapters: [], realEnding: 'Sem desfecho registrado.' };
+  }
+
+  let selectedIndices: number[] = [];
+  if (n <= 8) {
+    selectedIndices = chapters.map((_, i) => i);
+  } else {
+    const picked = new Set<number>([0, n - 1]);
+    for (let k = 1; k <= 6; k++) {
+      picked.add(Math.round((k * (n - 1)) / 7));
+    }
+    selectedIndices = Array.from(picked).sort((a, b) => a - b);
+  }
+
+  const summaries: CanonicalChapterSummary[] = selectedIndices.map((idx) => ({
+    index: idx + 1,
+    title: chapters[idx].title || `Capítulo ${idx + 1}`,
+    summary: summarizeChapterText(chapters[idx].text, 240),
+  }));
+
+  const lastSentences = splitSentences(chapters[n - 1].text);
+  const endingRaw =
+    lastSentences.length >= 2
+      ? lastSentences.slice(-3).join(' ')
+      : lastSentences.join(' ') || chapters[n - 1].text;
+
+  return {
+    overview: summarizeChapterText(chapters[0].text, 260),
+    chapters: summaries,
+    realEnding: truncate(endingRaw, 340),
+  };
+}
+
 /** Recalcula cenário, abertura e ganchos quando o usuário edita NPCs ou locais manualmente. */
 export function rebuildLoreSummary(lore: LorePack, latestTitle?: string): LorePack {
   const mainNpc = lore.npcs[0]?.name ?? 'um contato local';
   const secondNpc = lore.npcs[1]?.name ?? 'uma figura desconhecida';
   const mainPlace = lore.locations[0] ?? 'o ponto central da história';
   const mainItem = lore.items[0] ?? 'uma pista decisiva';
-  const chapterLabel = latestTitle ?? `Cap. ${lore.chapterLimit}`;
+  const chapterLabel = latestTitle ?? (lore.blindMode ? 'Cena Inicial' : `Cap. ${lore.chapterLimit}`);
+  const snippet = lore.passages[0] ? ` “${truncate(lore.passages[0], 220)}”` : '';
+
+  if (lore.blindMode) {
+    const setting = `${lore.title} — ${lore.tone}. Modo Descoberta (nenhum capítulo lido): o Mestre conduz a história do zero como um RPG vivo — suas decisões podem mudar os acontecimentos, e no final o enredo real da obra será revelado.`;
+    const openingScene =
+      `Vocês entram na história desde a primeira cena, em ${mainPlace}.${snippet} ` +
+      `Nada está escrito em pedra: ${mainNpc} está por perto, indícios sobre ${mainItem.toLowerCase()} acabam de surgir e os dados decidirão que rumo esta versão da trama vai tomar.`;
+    const hooks = [
+      `Abordar ${mainNpc} em ${mainPlace} para sentir o clima da cena`,
+      `Examinar ${mainItem.toLowerCase()} e descobrir o que está acontecendo`,
+      `Observar ${mainPlace} com cautela antes de escolher o primeiro passo`,
+    ];
+    return { ...lore, setting, openingScene, hooks };
+  }
 
   const setting = `${lore.title} — ${lore.tone}. A campanha parte de "${chapterLabel}" (capítulos 1–${lore.chapterLimit} de ${lore.totalChapters}), com o grupo em torno de ${mainPlace}.`;
-  const snippet = lore.passages[0] ? ` “${truncate(lore.passages[0], 220)}”` : '';
   const openingScene =
     `A mesa se abre em ${mainPlace}, logo após os eventos de "${chapterLabel}".${snippet} ` +
     `Sinais ligados a ${mainNpc} e rumores envolvendo ${mainItem.toLowerCase()} colocam o grupo diante de uma escolha imediata.`;
@@ -451,21 +523,34 @@ export function extractLore(input: {
   chapterLimit: number;
 }): LorePack {
   const totalChapters = input.chapters.length;
-  const safeLimit = Math.max(1, Math.min(input.chapterLimit, totalChapters || 1));
-  // Anti-spoiler estrito: nada após safeLimit é lido ou analisado.
-  const allowed = limitToChapter(input.chapters, safeLimit);
-  const allowedText = allowed.map((c) => `${c.title}\n${c.text}`).join('\n\n');
+  const blindMode = input.chapterLimit <= 0;
+  const safeLimit = blindMode ? 0 : Math.max(1, Math.min(input.chapterLimit, totalChapters || 1));
 
-  const suggestedRules = detectProfile(`${input.title}\n${allowedText}`);
-  const tone = detectTone(`${input.title}\n${allowedText}`, suggestedRules);
-  const npcs = extractNpcs(allowedText, tone);
-  const locations = extractLocations(`${input.title}\n${allowedText}`, suggestedRules);
-  const items = extractItems(allowedText, suggestedRules);
-  const passages = extractPassages(allowed);
-  const chunks = buildStoryChunks(allowed);
+  // No Modo Descoberta (0 capítulos lidos), a prévia/NPCs iniciais vêm só do Cap. 1 (sem spoilers tardios),
+  // enquanto o índice BM25 recebe todos os capítulos para liberação progressiva por Ato e o arco real fica guardado para o final.
+  const previewChapters = blindMode ? input.chapters.slice(0, 1) : limitToChapter(input.chapters, safeLimit);
+  const previewText = previewChapters.map((c) => `${c.title}\n${c.text}`).join('\n\n');
+  const fullText = blindMode
+    ? input.chapters.map((c) => `${c.title}\n${c.text}`).join('\n\n')
+    : previewText;
 
-  const lastChapter = allowed[allowed.length - 1];
-  const latestTitle = lastChapter?.title || 'Início';
+  const suggestedRules = detectProfile(`${input.title}\n${previewText}`);
+  const tone = detectTone(`${input.title}\n${previewText}`, suggestedRules);
+  const npcs = extractNpcs(previewText, tone);
+  const locations = extractLocations(`${input.title}\n${previewText}`, suggestedRules);
+  const items = extractItems(previewText, suggestedRules);
+  const passages = extractPassages(previewChapters);
+  const chunks = blindMode ? buildStoryChunks(input.chapters) : buildStoryChunks(previewChapters);
+  const language = detectStoryLanguage(`${input.title}\n${fullText}`);
+
+  // Anti-spoiler estrito: em leitura parcial (1 <= safeLimit < totalChapters), canonicalStory fica ausente.
+  const canonicalStory =
+    blindMode || safeLimit >= totalChapters
+      ? buildCanonicalStory(blindMode ? input.chapters : previewChapters)
+      : undefined;
+
+  const lastChapter = previewChapters[previewChapters.length - 1];
+  const latestTitle = blindMode ? 'Cena Inicial' : lastChapter?.title || 'Início';
 
   const base: LorePack = {
     title: input.title,
@@ -482,6 +567,9 @@ export function extractLore(input: {
     passages,
     chunks,
     suggestedRules,
+    blindMode,
+    language,
+    canonicalStory,
   };
 
   return rebuildLoreSummary(base, latestTitle);

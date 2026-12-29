@@ -48,7 +48,7 @@ export default function StoryStudio({
     if (chapters.length === 0) {
       throw new Error('Não foi possível identificar texto válido neste arquivo.');
     }
-    const defaultLimit = chapters.length;
+    const defaultLimit = 0;
     const nextSource: LoadedSource = {
       title,
       sourceName,
@@ -105,7 +105,7 @@ export default function StoryStudio({
 
   const handleLimitChange = (newLimit: number) => {
     if (!source) return;
-    const clamped = Math.max(1, Math.min(newLimit, source.chapters.length));
+    const clamped = Math.max(0, Math.min(newLimit, source.chapters.length));
     const nextSource = { ...source, chapterLimit: clamped };
     setSource(nextSource);
     onLoreChange(
@@ -396,24 +396,71 @@ export default function StoryStudio({
             </div>
           </div>
 
-          {source && source.chapters.length > 1 && (
-            <div className="space-y-2 rounded-lg border border-[rgba(236,224,200,0.09)] bg-[#121419] p-3.5">
+          {source && (
+            <div className="space-y-3 rounded-lg border border-[rgba(236,224,200,0.09)] bg-[#121419] p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <label
                   htmlFor={`${idPrefix}-spoiler-select`}
                   className="text-xs font-semibold uppercase tracking-wider text-[#d6a354]"
                 >
-                  Filtro Anti-Spoiler — Até qual capítulo você leu?
+                  Modo de Leitura / Anti-Spoiler — Até onde você leu?
                 </label>
                 <span className="font-mono-code text-xs text-[#a8abb6]">
-                  {source.chapterLimit}/{source.chapters.length} ativos
-                  {lockedChapters > 0 ? ` · ${lockedChapters} bloqueado(s)` : ''}
+                  {source.chapterLimit === 0
+                    ? `0/${source.chapters.length} · Modo Descoberta`
+                    : `${source.chapterLimit}/${source.chapters.length} ativos${lockedChapters > 0 ? ` · ${lockedChapters} bloqueado(s)` : ''}`}
                 </span>
               </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  aria-pressed={source.chapterLimit === 0}
+                  onClick={() => handleLimitChange(0)}
+                  className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                    source.chapterLimit === 0
+                      ? 'border-[#d6a354] bg-[#d6a354]/20 text-[#f5e3be]'
+                      : 'border-[rgba(236,224,200,0.14)] bg-[#14161b] text-[#a8abb6] hover:border-[#d6a354]/50'
+                  }`}
+                >
+                  Não li nada (RPG + Livro no final)
+                </button>
+                {source.chapters.length > 1 && (
+                  <button
+                    type="button"
+                    aria-pressed={source.chapterLimit >= 1 && source.chapterLimit < source.chapters.length}
+                    onClick={() =>
+                      handleLimitChange(
+                        Math.max(1, Math.min(source.chapterLimit || 1, source.chapters.length - 1)),
+                      )
+                    }
+                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      source.chapterLimit >= 1 && source.chapterLimit < source.chapters.length
+                        ? 'border-[#d6a354] bg-[#d6a354]/20 text-[#f5e3be]'
+                        : 'border-[rgba(236,224,200,0.14)] bg-[#14161b] text-[#a8abb6] hover:border-[#d6a354]/50'
+                    }`}
+                  >
+                    Li até uma parte
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-pressed={source.chapterLimit === source.chapters.length}
+                  onClick={() => handleLimitChange(source.chapters.length)}
+                  className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                    source.chapterLimit === source.chapters.length
+                      ? 'border-[#d6a354] bg-[#d6a354]/20 text-[#f5e3be]'
+                      : 'border-[rgba(236,224,200,0.14)] bg-[#14161b] text-[#a8abb6] hover:border-[#d6a354]/50'
+                  }`}
+                >
+                  Já li tudo ({source.chapters.length})
+                </button>
+              </div>
+
               <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-center">
                 <input
                   type="range"
-                  min={1}
+                  min={0}
                   max={source.chapters.length}
                   value={source.chapterLimit}
                   onChange={(e) => handleLimitChange(Number(e.target.value))}
@@ -422,10 +469,11 @@ export default function StoryStudio({
                 />
                 <select
                   id={`${idPrefix}-spoiler-select`}
-                  className="field-input rounded-lg px-2.5 py-1.5 text-xs sm:max-w-[230px]"
+                  className="field-input rounded-lg px-2.5 py-1.5 text-xs sm:max-w-[260px]"
                   value={source.chapterLimit}
                   onChange={(e) => handleLimitChange(Number(e.target.value))}
                 >
+                  <option value={0}>0. Nenhum capítulo lido (Mestre conta do zero)</option>
                   {source.chapters.map((ch, idx) => (
                     <option key={`${ch.title}-${idx}`} value={idx + 1}>
                       {idx + 1}. {ch.title}
@@ -434,9 +482,11 @@ export default function StoryStudio({
                 </select>
               </div>
               <p className="text-[11px] text-[#767a88]">
-                {lockedChapters > 0
-                  ? `Capítulos após "${source.chapters[source.chapterLimit - 1]?.title}" ficam completamente fora do índice BM25 e da IA.`
-                  : 'Todos os capítulos detectados estão liberados para a campanha.'}
+                {source.chapterLimit === 0
+                  ? 'O Mestre inicia pela abertura sem spoilers, conduz a campanha como RPG (mesmo que mude os eventos!) e revela a história real do livro no final.'
+                  : lockedChapters > 0
+                    ? `Capítulos após "${source.chapters[source.chapterLimit - 1]?.title}" ficam completamente fora do índice BM25 e da IA.`
+                    : 'Todos os capítulos detectados estão liberados para a campanha.'}
               </p>
             </div>
           )}

@@ -53,6 +53,18 @@ export interface StoryChunk {
   text: string;
 }
 
+export interface CanonicalChapterSummary {
+  index: number;
+  title: string;
+  summary: string;
+}
+
+export interface CanonicalStoryArc {
+  overview: string;
+  chapters: CanonicalChapterSummary[];
+  realEnding: string;
+}
+
 export interface LorePack {
   title: string;
   sourceName?: string;
@@ -68,6 +80,9 @@ export interface LorePack {
   passages: string[];
   chunks?: StoryChunk[];
   suggestedRules: RuleProfileId;
+  blindMode?: boolean;
+  language?: 'pt-BR' | 'en-US';
+  canonicalStory?: CanonicalStoryArc;
 }
 
 export interface RollResult {
@@ -227,6 +242,7 @@ export interface PlotState {
   currentCard?: StoryCard | null;
   drawnCardIds?: string[];
   rumor?: string;
+  realStoryRevealed?: boolean;
   ended?: 'vitoria' | 'derrota';
 }
 
@@ -243,4 +259,5 @@ export type PlotEdit =
   | { t: 'reputation'; npcId: string; delta: number }
   | { t: 'hook_toggle'; playerId: string }
   | { t: 'draw_card' }
+  | { t: 'reveal_book' }
   | { t: 'act_next' };

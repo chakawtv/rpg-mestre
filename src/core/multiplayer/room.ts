@@ -9,6 +9,7 @@ import {
   applyPlotEdit,
   createInitialPlot,
   ensurePlotState,
+  getBlindMaxChapter,
   summarizePlotForNarrator,
 } from '../plot/plotEngine';
 import type { NarratorAdapter } from '../narrator/NarratorAdapter';
@@ -231,10 +232,12 @@ export async function executePlayerTurn(
     riskLabel: evalResult.riskLabel,
   });
 
+  const maxChap = getBlindMaxChapter(s.lore, s.plot?.actIndex ?? 0);
   const ragPassages = retrieveRelevantChunks(
     s.lore,
     `${text} ${opts.itemName ?? ''}`,
     3,
+    maxChap,
   ).map((c) => `[${c.chapterTitle}] ${c.text}`);
 
   const plotSummary = summarizePlotForNarrator(s.plot, s.lore);

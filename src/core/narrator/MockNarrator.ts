@@ -159,7 +159,12 @@ export class MockNarrator implements NarratorAdapter {
     const ragPassages =
       retrievedPassages && retrievedPassages.length > 0
         ? retrievedPassages
-        : retrieveRelevantChunks(lore, `${action} ${itemUsed ?? ''}`, 2).map((c) => c.text);
+        : retrieveRelevantChunks(
+            lore,
+            `${action} ${itemUsed ?? ''}`,
+            2,
+            lore.blindMode ? 1 : undefined,
+          ).map((c) => c.text);
 
     const key = `${scene.turn}-${actor.id}-${action.length}`;
     const npc = lore.npcs[pickIndex(`${key}-npc`, lore.npcs.length)];
@@ -169,7 +174,8 @@ export class MockNarrator implements NarratorAdapter {
       'o cenário';
     const item = lore.items[pickIndex(`${key}-item`, lore.items.length)] ?? 'Relíquia da história';
     const passage = ragPassages[0] ?? lore.passages[pickIndex(`${key}-pas`, lore.passages.length)];
-    const echo = passage ? ` Referência da história: “${passage}”` : '';
+    const echoLabel = lore.blindMode ? 'Cena inspirada na obra:' : 'Referência da história:';
+    const echo = passage ? ` ${echoLabel} “${passage}”` : '';
     const hasPlot = Boolean(scene.plotSummary);
     const hasThreat = Boolean(scene.plotSummary && scene.plotSummary.includes('Ameaça ativa:'));
 

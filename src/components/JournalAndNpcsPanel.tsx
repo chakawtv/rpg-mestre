@@ -29,6 +29,7 @@ export default function JournalAndNpcsPanel({
   const [threatHp, setThreatHp] = useState(7);
   const [clockLabel, setClockLabel] = useState('');
   const [clockKind, setClockKind] = useState<'danger' | 'progress'>('danger');
+  const [confirmReveal, setConfirmReveal] = useState(false);
 
   const plot = state.plot;
   const lore = state.lore;
@@ -256,6 +257,29 @@ export default function JournalAndNpcsPanel({
                 Avançar ato →
               </button>
             </div>
+            {lore?.canonicalStory && !plot.realStoryRevealed && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!confirmReveal) {
+                    setConfirmReveal(true);
+                    return;
+                  }
+                  setConfirmReveal(false);
+                  onEditPlot({ t: 'reveal_book' });
+                }}
+                onBlur={() => setConfirmReveal(false)}
+                className={`w-full rounded-lg border px-3 py-1.5 text-[11px] font-medium transition-colors ${
+                  confirmReveal
+                    ? 'border-[#d6a354] bg-[#d6a354]/25 text-[#f7e2b9]'
+                    : 'border-[rgba(214,163,84,0.3)] bg-[#d6a354]/10 text-[#e6c382] hover:border-[#d6a354]'
+                }`}
+              >
+                {confirmReveal
+                  ? 'Confirmar: encerrar e revelar livro?'
+                  : 'Revelar história real do livro'}
+              </button>
+            )}
           </div>
 
           {/* Fato rápido */}

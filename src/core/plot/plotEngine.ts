@@ -874,6 +874,10 @@ export function advancePlotOnTurn(params: {
         plot.ended = 'vitoria';
         events.push('Desfecho alcançado! O grupo conduziu a crônica até a conclusão.');
         plot.journal = appendJournal(plot.journal, 'Crônica concluída: vitória do grupo.');
+        if (lore?.canonicalStory) {
+          plot.realStoryRevealed = true;
+          events.push('A história real do livro foi destravada! Confira o comparativo e ouça o Mestre contar o original.');
+        }
       }
     }
   }
@@ -883,6 +887,10 @@ export function advancePlotOnTurn(params: {
     plot.ended = 'derrota';
     events.push('Todos os heróis caíram. A crônica chega a um final sombrio.');
     plot.journal = appendJournal(plot.journal, 'Crônica encerrada: grupo derrotado.');
+    if (lore?.canonicalStory) {
+      plot.realStoryRevealed = true;
+      events.push('A história real do livro foi destravada para comparação.');
+    }
   }
 
   return { plot, events, bonusChanges };
@@ -1092,6 +1100,24 @@ export function applyPlotEdit(state: GameState, edit: PlotEdit): GameState {
       ];
       break;
     }
+    case 'reveal_book': {
+      plot.realStoryRevealed = true;
+      if (!plot.ended) plot.ended = 'vitoria';
+      const reveal = buildBookRevealNarration({ ...base, plot });
+      if (reveal) {
+        log = [
+          ...log,
+          {
+            turn: base.turn,
+            actor: 'Mestre',
+            kind: 'master',
+            text: `O Mestre fecha o livro e revela a história original: ${reveal.bookSummary}`,
+          },
+        ];
+        plot.journal = appendJournal(plot.journal, 'História real do livro revelada ao grupo.');
+      }
+      break;
+    }
     case 'act_next': {
       if (plot.actIndex < plot.acts.length - 1) {
         plot.actIndex += 1;
@@ -1103,6 +1129,7 @@ export function applyPlotEdit(state: GameState, edit: PlotEdit): GameState {
         log = [...log, { turn: base.turn, actor: 'Mestre', kind: 'plot', text: `Avanço para ${nextAct.title}: ${nextAct.goal}` }];
       } else {
         plot.ended = 'vitoria';
+        if (base.lore?.canonicalStory) plot.realStoryRevealed = true;
         log = [...log, { turn: base.turn, actor: 'Mestre', kind: 'plot', text: 'Desfecho da crônica declarado pelo Mestre!' }];
       }
       break;
@@ -1110,6 +1137,60 @@ export function applyPlotEdit(state: GameState, edit: PlotEdit): GameState {
   }
 
   return { ...base, plot, log, worldFacts };
+}
+
+/** Teto progressivo de capítulos no Modo Descoberta (0 lidos): segura o final até a revelação. */
+export function getBlindMaxChapter(lore: LorePack | null, actIndex: number): number | undefined {
+  if (!lore?.blindMode) return undefined;
+  const total = Math.max(1, lore.totalChapters);
+  if (actIndex <= 0) return Math.max(1, Math.ceil(total * 0.25));
+  if (actIndex === 1) return Math.max(1, Math.ceil(total * 0.55));
+  if (actIndex === 2) return Math.max(1, Math.ceil(total * 0.85));
+  return total > 1 ? total - 1 : 1;
+}
+
+/** Monta o comparativo final "O que aconteceu na mesa vs. História real do livro" + texto corrido para voz. */
+export function buildBookRevealNarration(state: GameState): {
+  rpgSummary: string;
+  bookSummary: string;
+  fullSpeech: string;
+} | null {
+  const canon = state.lore?.canonicalStory;
+  if (!canon) return null;
+
+  const title = state.lore?.title ?? 'a obra';
+  const plot = state.plot;
+  const isEn = state.lore?.language === 'en-US';
+  const highlights = [
+    ...(state.worldFacts ?? []),
+    ...(plot?.journal ?? []),
+  ]
+    .filter((v, i, arr) => v && arr.indexOf(v) === i)
+    .slice(-2);
+
+  const outcomeLabel =
+    plot?.ended === 'derrota'
+      ? isEn
+        ? 'a dark ending after the party fell'
+        : 'um final sombrio após a queda do grupo'
+      : isEn
+        ? 'a hard-earned conclusion'
+        : 'uma conclusão conquistada pelo grupo';
+
+  const rpgSummary = isEn
+    ? `Your table played ${state.turn} turn(s), reaching ${plot?.location ?? 'the final scene'} with ${outcomeLabel}.` +
+      (highlights.length > 0 ? ` Key turns: ${highlights.join(' ')}` : '')
+    : `Na sua mesa, o grupo jogou ${state.turn} turno(s) e chegou a ${plot?.location ?? 'o desfecho'} com ${outcomeLabel}.` +
+      (highlights.length > 0 ? ` Marcos importantes: ${highlights.join(' ')}` : '');
+
+  const chapterParts = canon.chapters.map((ch) => `${ch.title}: ${ch.summary}`);
+  const bookSummary = [...chapterParts, isEn ? `Real ending: ${canon.realEnding}` : `Desfecho real do livro: ${canon.realEnding}`].join(' ');
+
+  const fullSpeech = isEn
+    ? `Now let us compare your version with the real story of ${title}. ${rpgSummary} In the original book, here is what really happened: ${bookSummary}`
+    : `Agora vamos comparar a aventura de vocês com a história real de ${title}. ${rpgSummary} Na obra original, eis o que realmente aconteceu: ${bookSummary}`;
+
+  return { rpgSummary, bookSummary, fullSpeech };
 }
 
 export function summarizePlotForNarrator(plot?: PlotState, lore?: LorePack | null): string {

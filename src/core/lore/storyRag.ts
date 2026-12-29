@@ -107,25 +107,33 @@ export function buildStoryChunks(allowedChapters: Chapter[], maxChunks = 72): St
   return [...sampledEarlier, ...keptLatest].slice(0, maxChunks);
 }
 
-/** Busca BM25 local (zero custo) nos trechos permitidos pelo filtro anti-spoiler. */
+/** Busca BM25 local (zero custo) nos trechos permitidos pelo filtro anti-spoiler (ou teto progressivo por Ato). */
 export function retrieveRelevantChunks(
   lore: LorePack | null,
   query: string,
   topK = 3,
+  maxChapterIndex?: number,
 ): StoryChunk[] {
   if (!lore || topK <= 0) return [];
 
-  const source: StoryChunk[] =
+  const fullSource: StoryChunk[] =
     lore.chunks && lore.chunks.length > 0
       ? lore.chunks
       : lore.passages.map((text, i) => ({
           id: `legacy-${i + 1}`,
-          chapterIndex: lore.chapterLimit,
-          chapterTitle: `Capítulo ${lore.chapterLimit}`,
+          chapterIndex: lore.chapterLimit || 1,
+          chapterTitle: `Capítulo ${lore.chapterLimit || 1}`,
           text,
         }));
 
-  if (source.length === 0) return [];
+  if (fullSource.length === 0) return [];
+
+  let source = fullSource;
+  if (typeof maxChapterIndex === 'number' && maxChapterIndex > 0) {
+    const filtered = fullSource.filter((c) => c.chapterIndex <= maxChapterIndex);
+    source = filtered.length > 0 ? filtered : fullSource.filter((c) => c.chapterIndex === 1);
+    if (source.length === 0) source = fullSource.slice(0, Math.max(1, topK));
+  }
 
   const queryTokens = Array.from(new Set(tokenize(query)));
   const queryNorm = normalizeText(query);

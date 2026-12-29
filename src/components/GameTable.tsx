@@ -2,10 +2,18 @@ import { useEffect, useRef, useState } from 'react';
 import { evaluateAction } from '../core/rules/actionJudge';
 import { getItemRollBonus, isHealingItem } from '../core/rules/characters';
 import { buildSuggestedChoices } from '../core/plot/plotEngine';
-import { isTtsSupported, speakPtBr, stopTts } from '../core/audio/tts';
+import {
+  isTtsSupported,
+  loadVoiceConfig,
+  saveVoiceConfig,
+  speakStory,
+  stopTts,
+  type VoiceConfig,
+} from '../core/audio/tts';
 import SessionRecapBanner from './SessionRecapBanner';
 import PlotTrackerPanel from './PlotTrackerPanel';
 import JournalAndNpcsPanel from './JournalAndNpcsPanel';
+import VoiceSettingsPanel from './VoiceSettingsPanel';
 import type { Attribute, GameState, PlotEdit, RollResult, StateChange } from '../types';
 
 const ATTR_META: { key: Attribute; label: string; short: string }[] = [
@@ -78,10 +86,12 @@ export default function GameTable({
   const [attrChoice, setAttrChoice] = useState<Attribute | 'auto'>('auto');
   const [selectedItem, setSelectedItem] = useState<string | undefined>(undefined);
   const [copiedField, setCopiedField] = useState<'code' | 'link' | null>(null);
-  const [autoVoice, setAutoVoice] = useState(false);
+  const [voiceCfg, setVoiceCfg] = useState<VoiceConfig>(() => loadVoiceConfig());
+  const [showVoicePanel, setShowVoicePanel] = useState(false);
   const [speakingIdx, setSpeakingIdx] = useState<number | null>(null);
+  const [speakingIntro, setSpeakingIntro] = useState(false);
   const [revealedHookIds, setRevealedHookIds] = useState<Record<string, boolean>>({});
-  const lastSpokenLogLen = useRef(state.log.length);
+  const lastSpokenLogLen = useRef(0);
 
   const activePlayer = state.activeIndex >= 0 ? state.players[state.activeIndex] : null;
   const isLobby = online?.phase === 'lobby';
@@ -93,21 +103,45 @@ export default function GameTable({
   const ttsAvailable = isTtsSupported();
   const suggestedChoices = buildSuggestedChoices(state, activePlayer);
 
+  const updateVoiceConfig = (next: VoiceConfig) => {
+    setVoiceCfg(next);
+    saveVoiceConfig(next);
+    if (!next.enabled) stopTts();
+  };
+
   useEffect(() => () => stopTts(), []);
 
   useEffect(() => {
-    if (!autoVoice || !ttsAvailable) {
+    if (!voiceCfg.enabled || !ttsAvailable) {
       lastSpokenLogLen.current = state.log.length;
       return;
     }
-    if (state.log.length > lastSpokenLogLen.current) {
-      const latest = state.log[state.log.length - 1];
-      if (latest && (latest.kind === 'action' || latest.kind === 'master' || latest.kind === 'prologue')) {
-        speakPtBr(latest.text);
+    // Lê automaticamente a abertura ao entrar numa campanha nova, ou cada nova entrada relevante
+    if (lastSpokenLogLen.current === 0 && state.log.length === 1) {
+      const opening = state.log[0];
+      if (opening?.text) {
+        speakStory(opening.text, { preferredLang: state.lore?.language });
+      }
+    } else if (state.log.length > lastSpokenLogLen.current) {
+      const added = state.log.slice(lastSpokenLogLen.current);
+      const toRead = added.filter(
+        (entry) =>
+          entry.kind === 'action' ||
+          entry.kind === 'master' ||
+          entry.kind === 'prologue' ||
+          (entry.kind === 'plot' &&
+            /(A história avança|Clímax iniciado|Desfecho alcançado|história real do livro)/i.test(
+              entry.text,
+            )),
+      );
+      if (toRead.length > 0) {
+        speakStory(toRead.map((e) => e.text).join(' '), {
+          preferredLang: state.lore?.language,
+        });
       }
     }
     lastSpokenLogLen.current = state.log.length;
-  }, [state.log, autoVoice, ttsAvailable]);
+  }, [state.log, voiceCfg.enabled, ttsAvailable, state.lore?.language]);
 
   useEffect(() => {
     setSelectedItem(undefined);
@@ -163,7 +197,9 @@ export default function GameTable({
               </span>
               {state.lore && (
                 <span className="rounded border border-[rgba(76,159,117,0.35)] bg-[#4c9f75]/12 px-2 py-0.5 text-[#88d4ae]">
-                  Cap. 1–{state.lore.chapterLimit}/{state.lore.totalChapters} · Mini-RAG
+                  {state.lore.blindMode
+                    ? 'Modo Descoberta (0 lidos) · Livro no final'
+                    : `Cap. 1–${state.lore.chapterLimit}/${state.lore.totalChapters} · Mini-RAG`}
                 </span>
               )}
               {online && (
@@ -179,21 +215,32 @@ export default function GameTable({
 
           <div className="flex flex-wrap items-center gap-2">
             {ttsAvailable && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (autoVoice) stopTts();
-                  setAutoVoice((v) => !v);
-                }}
-                aria-pressed={autoVoice}
-                className={`rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors ${
-                  autoVoice
-                    ? 'border-[#d6a354] bg-[#d6a354]/18 text-[#f2cf8c]'
-                    : 'btn-ghost text-[#a8abb6]'
-                }`}
-              >
-                {autoVoice ? 'Voz: ligada' : 'Voz: desligada'}
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => updateVoiceConfig({ ...voiceCfg, enabled: !voiceCfg.enabled })}
+                  aria-pressed={voiceCfg.enabled}
+                  className={`rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors ${
+                    voiceCfg.enabled
+                      ? 'border-[#d6a354] bg-[#d6a354]/18 text-[#f2cf8c]'
+                      : 'btn-ghost text-[#a8abb6]'
+                  }`}
+                >
+                  {voiceCfg.enabled ? 'Leitura: Ativa' : 'Leitura: Desligada'}
+                </button>
+                <button
+                  type="button"
+                  aria-expanded={showVoicePanel}
+                  onClick={() => setShowVoicePanel((v) => !v)}
+                  className={`rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors ${
+                    showVoicePanel
+                      ? 'border-[#d6a354] bg-[#d6a354]/14 text-[#f5e3be]'
+                      : 'btn-ghost text-[#c9c5bb]'
+                  }`}
+                >
+                  Vozes (PT/EN)
+                </button>
+              </>
             )}
             {onExport && (
               <button
@@ -281,6 +328,14 @@ export default function GameTable({
         </div>
       </header>
 
+      {showVoicePanel && ttsAvailable && (
+        <VoiceSettingsPanel
+          config={voiceCfg}
+          onChange={updateVoiceConfig}
+          onClose={() => setShowVoicePanel(false)}
+        />
+      )}
+
       {(error || info) && (
         <div className="space-y-2">
           {info && (
@@ -308,8 +363,34 @@ export default function GameTable({
               open={state.log.length <= 2}
               className="surface-panel rounded-2xl p-5"
             >
-              <summary className="cursor-pointer font-serif-editorial text-xl font-semibold text-[#f3efe6]">
-                Prévia da história
+              <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 list-none">
+                <span className="font-serif-editorial text-xl font-semibold text-[#f3efe6]">
+                  Prévia da história
+                </span>
+                {ttsAvailable && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      if (speakingIntro) {
+                        stopTts();
+                        setSpeakingIntro(false);
+                        return;
+                      }
+                      const l = state.lore!;
+                      const cast = l.npcs.slice(0, 5).map((n) => `${n.name}: ${n.goal}`).join('. ');
+                      const text = [l.openingScene, l.setting, cast].filter(Boolean).join('. ');
+                      const ok = speakStory(text, {
+                        preferredLang: l.language,
+                        onEnd: () => setSpeakingIntro(false),
+                      });
+                      if (ok) setSpeakingIntro(true);
+                    }}
+                    className="btn-ghost rounded-lg px-2.5 py-1 text-[11px] font-medium text-[#f2cf8c]"
+                  >
+                    {speakingIntro ? '■ Parar leitura' : 'Contar abertura para a mesa'}
+                  </button>
+                )}
               </summary>
               <div className="mt-3 space-y-3 text-sm leading-relaxed text-[#c9ccd6]">
                 <p>
@@ -701,7 +782,12 @@ export default function GameTable({
                               if (speakingIdx === idx) {
                                 stopTts();
                                 setSpeakingIdx(null);
-                              } else if (speakPtBr(entry.text, () => setSpeakingIdx(null))) {
+                              } else if (
+                                speakStory(entry.text, {
+                                  preferredLang: state.lore?.language,
+                                  onEnd: () => setSpeakingIdx(null),
+                                })
+                              ) {
                                 setSpeakingIdx(idx);
                               }
                             }}

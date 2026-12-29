@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   advancePlotOnTurn,
   applyPlotEdit,
+  buildBookRevealNarration,
   buildSessionRecap,
   buildSuggestedChoices,
   createInitialPlot,
+  getBlindMaxChapter,
 } from './plotEngine';
 import { extractLore } from '../lore/extractLore';
+import { retrieveRelevantChunks } from '../lore/storyRag';
+import { detectTextLanguage, prepareSpeechChunks } from '../audio/tts';
 import { SAMPLE_STORIES } from '../lore/sampleStories';
 import { cleanText, splitChapters } from '../parser/cleanText';
 import { extractDocxText, extractEpubText } from '../parser/zipReader';
@@ -317,5 +321,69 @@ describe('importador DOCX/EPUB e 4ª história pronta', () => {
     expect(lore.tone).toBe('Ficção & Sobrevivência');
     expect(JSON.stringify(lore)).not.toContain('drone desregulado');
     expect(JSON.stringify(lore)).not.toContain('protocolo de evacuação');
+  });
+});
+
+describe('Modo Descoberta (0 capítulos lidos) e sistema de voz PT/EN', () => {
+  it('esconde spoilers do Cap. 3 no início, libera RAG por Ato e revela o livro no final', () => {
+    const sample = SAMPLE_STORIES[0];
+    const lore = extractLore({
+      title: sample.title,
+      chapters: splitChapters(cleanText(sample.rawText)),
+      chapterLimit: 0,
+    });
+
+    expect(lore.blindMode).toBe(true);
+    expect(lore.chapterLimit).toBe(0);
+    expect(lore.language).toBe('pt-BR');
+
+    // Prévia visível inicial NÃO pode revelar elementos do Cap. 3
+    const previewBlob = JSON.stringify({
+      setting: lore.setting,
+      openingScene: lore.openingScene,
+      npcs: lore.npcs,
+      passages: lore.passages,
+    });
+    expect(previewBlob).not.toContain('Esperança');
+    expect(previewBlob).not.toContain('inspeção federal');
+
+    // No Ato I, RAG progressivo não traz o Cap. 3
+    const maxAct1 = getBlindMaxChapter(lore, 0);
+    expect(maxAct1).toBe(1);
+    const hitsAct1 = retrieveRelevantChunks(lore, 'inspeção federal Esperança', 3, maxAct1);
+    expect(hitsAct1.every((h) => h.chapterIndex <= 1)).toBe(true);
+
+    // Arco canônico real fica guardado para o final
+    expect(lore.canonicalStory?.chapters).toHaveLength(3);
+    expect(lore.canonicalStory?.realEnding).toBeTruthy();
+    expect(JSON.stringify(lore.canonicalStory)).toContain('Esperança');
+
+    // Revelação final pelo Mestre
+    const room = createRoom('BLIND', 'Clara', 'investigation', { lore, maxPlayers: 2 });
+    const revealed = applyPlotEdit(room.state, { t: 'reveal_book' });
+    expect(revealed.plot?.realStoryRevealed).toBe(true);
+    const narration = buildBookRevealNarration(revealed);
+    expect(narration).toBeTruthy();
+    expect(narration!.rpgSummary).toContain('Na sua mesa');
+    expect(narration!.bookSummary).toContain('Desfecho real do livro');
+    expect(narration!.fullSpeech).toContain(sample.title);
+  });
+
+  it('detecta idioma PT-BR vs English e divide textos longos em trechos <= 185 chars', () => {
+    expect(
+      detectTextLanguage('A chuva fina caía sobre o porto e ele não sabia mais o que fazer com a carta.'),
+    ).toBe('pt-BR');
+    expect(
+      detectTextLanguage('The old lantern flickered in the dark hall and they could not find the key with their hands.'),
+    ).toBe('en-US');
+
+    const longText =
+      '[Capítulo 1] — Era uma vez uma noite muito longa sobre o farol de cinzas, ' +
+      'quando o vento soprava com tanta força que até as janelas de ferro tremiam sem parar durante horas, ' +
+      'e ninguém conseguia enxergar o outro lado do cais escuro nem ouvir os passos que subiam lentamente pela escada em espiral até o topo.';
+    const chunks = prepareSpeechChunks(longText);
+    expect(chunks.length).toBeGreaterThanOrEqual(2);
+    expect(chunks.every((c) => c.length <= 185)).toBe(true);
+    expect(chunks.join(' ')).not.toContain('[Capítulo 1]');
   });
 });

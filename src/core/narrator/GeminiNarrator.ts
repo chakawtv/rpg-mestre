@@ -141,6 +141,7 @@ export class SmartNarrator implements NarratorAdapter {
       req.scene.lore,
       `${req.action} ${req.itemUsed ?? ''}`,
       3,
+      req.scene.lore?.blindMode ? 1 : undefined,
     );
     const retrievedPassages =
       req.retrievedPassages && req.retrievedPassages.length > 0
@@ -162,12 +163,17 @@ export class SmartNarrator implements NarratorAdapter {
       'Você é um Mestre de RPG de mesa em português do Brasil, conciso, imersivo e fiel à história carregada.',
       'Regras rígidas:',
       '- NUNCA revele acontecimentos além dos trechos canônicos fornecidos (anti-spoiler absoluto).',
+      lore?.blindMode
+        ? '- Os jogadores NÃO leram nenhum capítulo do livro. Narre a história como uma campanha de RPG viva, permitindo que as escolhas e dados mudem livremente os rumos (mesmo que divirja do livro) e NUNCA antecipe o final canônico antes do desfecho.'
+        : '',
       '- Respeite o resultado dos dados fornecido (crítico, sucesso, sucesso_parcial, falha, falha_critica).',
       '- Escreva de 2 a 4 frases vivas e coerentes com o tom do universo.',
       '- Preencha "newFact" com 1 frase curta apenas quando algo relevante mudar no mundo ou for descoberto.',
       '- Use "stateChanges" apenas para efeitos coerentes (ex.: perda de HP em falha, cura, ganho de item da cena, condição).',
       NARRATOR_JSON_INSTRUCTIONS,
-    ].join('\n');
+    ]
+      .filter(Boolean)
+      .join('\n');
 
     const payload = {
       historia: lore
@@ -175,7 +181,9 @@ export class SmartNarrator implements NarratorAdapter {
             titulo: lore.title,
             tom: lore.tone,
             cenario: lore.setting,
-            capitulosLiberados: `1-${lore.chapterLimit} de ${lore.totalChapters}`,
+            capitulosLiberados: lore.blindMode
+              ? `Modo Descoberta (0 lidos de ${lore.totalChapters} — progressão livre)`
+              : `1-${lore.chapterLimit} de ${lore.totalChapters}`,
             npcs: lore.npcs.slice(0, 6).map((n) => ({ nome: n.name, objetivo: n.goal })),
           }
         : 'Campanha livre de RPG',
