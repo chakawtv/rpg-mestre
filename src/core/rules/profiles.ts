@@ -21,7 +21,11 @@ export const PROFILES: Record<RuleProfileId, RuleProfile> = {
     defaultDifficulty: 7,
     startingHp: 12,
     attributeRange: [-1, 3],
-    keywords: ['amor', 'drama', 'família', 'familia', 'escola', 'romance', 'amizade', 'sentimento'],
+    keywords: [
+      'amor', 'drama', 'família', 'familia', 'escola', 'romance', 'amizade', 'sentimento',
+      'conversa', 'olhar', 'promessa', 'lembrança', 'lembranca', 'casa', 'quarto', 'café',
+      'cafe', 'carta', 'foto', 'vida',
+    ],
   },
   investigation: {
     id: 'investigation',
@@ -32,7 +36,11 @@ export const PROFILES: Record<RuleProfileId, RuleProfile> = {
     defaultDifficulty: 8,
     startingHp: 8,
     attributeRange: [0, 3],
-    keywords: ['crime', 'detetive', 'assassinato', 'mistério', 'misterio', 'pista', 'suspeito', 'terror', 'sombra'],
+    keywords: [
+      'crime', 'detetive', 'assassinato', 'mistério', 'misterio', 'pista', 'suspeito', 'terror',
+      'sombra', 'segredo', 'evidência', 'evidencia', 'arquivo', 'relatório', 'relatorio',
+      'desaparec', 'investig',
+    ],
   },
 };
 

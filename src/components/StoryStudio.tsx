@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { cleanText, splitChapters, type Chapter } from '../core/parser/cleanText';
 import { readStoryFile } from '../core/parser/fileReader';
-import { extractLore } from '../core/lore/extractLore';
+import { extractLore, rebuildLoreSummary } from '../core/lore/extractLore';
 import { SAMPLE_STORIES, type SampleStory } from '../core/lore/sampleStories';
 import { refineLoreWithGemini } from '../core/narrator/GeminiNarrator';
 import { PROFILES } from '../core/rules/profiles';
@@ -37,6 +37,10 @@ export default function StoryStudio({
   const [status, setStatus] = useState('');
   const [refining, setRefining] = useState(false);
   const [error, setError] = useState('');
+  const [addingNpc, setAddingNpc] = useState(false);
+  const [newNpcName, setNewNpcName] = useState('');
+  const [addingLoc, setAddingLoc] = useState(false);
+  const [newLocName, setNewLocName] = useState('');
 
   const applyStory = (title: string, rawText: string, sourceName?: string, pageCount?: number) => {
     const cleaned = cleanText(rawText);
@@ -134,6 +138,58 @@ export default function StoryStudio({
     setStatus('');
     onLoreChange(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const latestTitle = source?.chapters[source.chapterLimit - 1]?.title;
+
+  const handleRemoveNpc = (id: string) => {
+    if (!lore) return;
+    const nextNpcs = lore.npcs.filter((n) => n.id !== id);
+    onLoreChange(rebuildLoreSummary({ ...lore, npcs: nextNpcs }, latestTitle));
+  };
+
+  const handleAddNpc = () => {
+    if (!lore) return;
+    const clean = newNpcName.trim().slice(0, 32);
+    if (!clean) return;
+    if (lore.npcs.some((n) => n.name.toLowerCase() === clean.toLowerCase())) {
+      setNewNpcName('');
+      setAddingNpc(false);
+      return;
+    }
+    const nextNpcs = [
+      ...lore.npcs,
+      {
+        id: `npc-u-${Date.now().toString(36)}`,
+        name: clean,
+        goal: `Envolvido diretamente nos acontecimentos de ${lore.title}.`,
+        secret: `Guarda um detalhe relevante sobre ${clean}.`,
+      },
+    ];
+    onLoreChange(rebuildLoreSummary({ ...lore, npcs: nextNpcs }, latestTitle));
+    setNewNpcName('');
+    setAddingNpc(false);
+  };
+
+  const handleRemoveLocation = (locName: string) => {
+    if (!lore) return;
+    const nextLocs = lore.locations.filter((l) => l !== locName);
+    onLoreChange(rebuildLoreSummary({ ...lore, locations: nextLocs }, latestTitle));
+  };
+
+  const handleAddLocation = () => {
+    if (!lore) return;
+    const clean = newLocName.trim().slice(0, 36);
+    if (!clean) return;
+    if (lore.locations.some((l) => l.toLowerCase() === clean.toLowerCase())) {
+      setNewLocName('');
+      setAddingLoc(false);
+      return;
+    }
+    const nextLocs = [...lore.locations, clean];
+    onLoreChange(rebuildLoreSummary({ ...lore, locations: nextLocs }, latestTitle));
+    setNewLocName('');
+    setAddingLoc(false);
   };
 
   const activeLore = lore;
@@ -266,7 +322,7 @@ export default function StoryStudio({
             <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#767a88]">
               Ou teste agora com um exemplo pronto
             </div>
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid gap-2 sm:grid-cols-2">
               {SAMPLE_STORIES.map((s) => (
                 <button
                   key={s.id}
@@ -385,36 +441,144 @@ export default function StoryStudio({
             </div>
           )}
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#767a88]">
-                Personagens detectados ({activeLore.npcs.length})
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#767a88]">
+                  Personagens detectados ({activeLore.npcs.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAddingNpc((v) => !v)}
+                  className="text-[11px] font-medium text-[#d6a354] hover:underline"
+                >
+                  {addingNpc ? 'Cancelar' : '+ Personagem'}
+                </button>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {activeLore.npcs.map((n) => (
                   <span
                     key={n.id}
-                    className="rounded-md border border-[rgba(236,224,200,0.12)] bg-[#14161b] px-2.5 py-1 text-xs text-[#f3efe6]"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[rgba(236,224,200,0.12)] bg-[#14161b] py-1 pl-2.5 pr-1.5 text-xs text-[#f3efe6]"
                   >
-                    {n.name}
+                    <span>{n.name}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remover ${n.name}`}
+                      onClick={() => handleRemoveNpc(n.id)}
+                      className="rounded px-1 text-[#767a88] transition-colors hover:bg-[#cf5454]/20 hover:text-[#f0a8a8]"
+                    >
+                      ×
+                    </button>
                   </span>
                 ))}
+                {activeLore.npcs.length === 0 && (
+                  <span className="text-xs italic text-[#767a88]">
+                    Nenhum personagem listado. Adicione manualmente.
+                  </span>
+                )}
               </div>
+              {addingNpc && (
+                <div className="flex gap-1.5 pt-1">
+                  <input
+                    type="text"
+                    className="field-input min-w-0 flex-1 rounded-lg px-2.5 py-1 text-xs"
+                    placeholder="Nome do personagem…"
+                    value={newNpcName}
+                    onChange={(e) => setNewNpcName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddNpc();
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddNpc}
+                    className="btn-gold rounded-lg px-3 py-1 text-xs font-semibold"
+                  >
+                    Adicionar
+                  </button>
+                </div>
+              )}
             </div>
-            <div>
-              <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#767a88]">
-                Locais e itens em jogo
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {[...activeLore.locations.slice(0, 3), ...activeLore.items.slice(0, 2)].map((label) => (
-                  <span
-                    key={label}
-                    className="rounded-md border border-[rgba(214,163,84,0.22)] bg-[#d6a354]/8 px-2 py-1 text-xs text-[#e7cf9e]"
-                  >
-                    {label}
+
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#767a88]">
+                    Locais ({activeLore.locations.length})
                   </span>
-                ))}
+                  <button
+                    type="button"
+                    onClick={() => setAddingLoc((v) => !v)}
+                    className="text-[11px] font-medium text-[#d6a354] hover:underline"
+                  >
+                    {addingLoc ? 'Cancelar' : '+ Local'}
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {activeLore.locations.map((loc) => (
+                    <span
+                      key={loc}
+                      className="inline-flex items-center gap-1 rounded-md border border-[rgba(214,163,84,0.28)] bg-[#d6a354]/10 py-1 pl-2.5 pr-1.5 text-xs text-[#f2cf8c]"
+                    >
+                      <span>{loc}</span>
+                      <button
+                        type="button"
+                        aria-label={`Remover ${loc}`}
+                        onClick={() => handleRemoveLocation(loc)}
+                        className="rounded px-1 text-[#b99a62] transition-colors hover:bg-[#cf5454]/20 hover:text-[#f0a8a8]"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+                {addingLoc && (
+                  <div className="flex gap-1.5 pt-1">
+                    <input
+                      type="text"
+                      className="field-input min-w-0 flex-1 rounded-lg px-2.5 py-1 text-xs"
+                      placeholder="Nome do local…"
+                      value={newLocName}
+                      onChange={(e) => setNewLocName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddLocation();
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddLocation}
+                      className="btn-gold rounded-lg px-3 py-1 text-xs font-semibold"
+                    >
+                      Adicionar
+                    </button>
+                  </div>
+                )}
               </div>
+
+              {activeLore.items.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#767a88]">
+                    Itens em jogo
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {activeLore.items.slice(0, 4).map((item) => (
+                      <span
+                        key={item}
+                        className="rounded-md border border-[rgba(236,224,200,0.12)] bg-[#14161b] px-2 py-1 text-xs text-[#c9c5bb]"
+                      >
+                        {item}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

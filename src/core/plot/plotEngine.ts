@@ -133,8 +133,11 @@ export const TONE_TABLES: Record<string, ToneTable> = {
   },
 };
 
+const MEDIEVAL_LOCATIONS = ['Pátio da Cidadela', 'Estrada Antiga', 'Salão das Bandeiras'];
+const NEUTRAL_LOCATIONS = ['Ambiente Principal', 'Corredor Lateral', 'Área Reservada'];
+
 const FALLBACK_LOCATIONS: Record<RuleProfileId, string[]> = {
-  d20_light: ['Pátio da Cidadela', 'Estrada Antiga', 'Salão das Bandeiras'],
+  d20_light: NEUTRAL_LOCATIONS,
   narrative_2d6: ['Pátio Interno', 'Corredor Silencioso', 'Café da Esquina'],
   investigation: ['Arquivo Fechado', 'Corredor das Sombras', 'Sala do Relógio'],
 };
@@ -173,7 +176,13 @@ function buildLocations(lore: LorePack | null, rulesId: RuleProfileId): string[]
   for (const loc of raw) {
     if (!unique.some((u) => u.toLowerCase() === loc.toLowerCase())) unique.push(loc);
   }
-  const fallbacks = FALLBACK_LOCATIONS[rulesId];
+  const hasFantasyCue =
+    rulesId === 'd20_light' &&
+    lore != null &&
+    /\b(reino|castelo|espada|magia|drag[ãa]o|cidadela|masmorra|coroa)\b/i.test(
+      `${lore.title} ${lore.setting} ${lore.tone} ${lore.passages.join(' ')}`,
+    );
+  const fallbacks = hasFantasyCue ? MEDIEVAL_LOCATIONS : FALLBACK_LOCATIONS[rulesId];
   for (const fb of fallbacks) {
     if (unique.length >= 3) break;
     if (!unique.some((u) => u.toLowerCase() === fb.toLowerCase())) unique.push(fb);

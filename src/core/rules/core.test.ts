@@ -165,6 +165,28 @@ describe('parser, Mini-RAG BM25 & lore anti-spoiler', () => {
     expect(res.newFact).toBeTruthy();
     expect(res.stateChanges.some((c) => c.type === 'item_add')).toBe(true);
   });
+
+  it('evita falsos personagens em diálogos e locais medievais em histórias cotidianas (O Teste da Bancada)', () => {
+    const raw = `Parte 1
+— Boa noite, Mateus. Você conseguiu trazer a foto e o caderno?
+— Vocês chegaram cedo demais — disse Clara, apoiando a bolsa.
+— Depende do que estiver escrito ali.
+— Preciso revisar tudo na bancada antes de sair. O que é preciso agora é calma.`;
+    const lore = extractLore({
+      title: 'O Teste da Bancada',
+      chapters: splitChapters(cleanText(raw)),
+      chapterLimit: 1,
+    });
+    const names = lore.npcs.map((n) => n.name);
+    expect(names).toContain('Mateus');
+    expect(names).toContain('Clara');
+    expect(names).not.toContain('Boa');
+    expect(names).not.toContain('Vocês');
+    expect(names).not.toContain('Depende');
+    expect(names).not.toContain('Preciso');
+    expect(lore.locations).toContain('Bancada');
+    expect(lore.locations).not.toContain('Pátio da Cidadela');
+  });
 });
 
 describe('action judge, items, conditions & world facts', () => {

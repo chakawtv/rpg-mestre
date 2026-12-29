@@ -29,12 +29,56 @@ const STOPWORDS = new Set([
   'Primeiro', 'Segunda', 'Segundo', 'Terceira', 'Terceiro', 'Último', 'Ultimo', 'Última',
   'Senhor', 'Senhora', 'Doutor', 'Doutora', 'Capitão', 'Capitao', 'Mestre', 'Rei', 'Rainha',
   'Príncipe', 'Principe', 'Princesa', 'Padre', 'Inspetor', 'Detetive', 'Guarda',
+  // Pronomes / tratamento
+  'Você', 'Vocês', 'Voce', 'Voces', 'Nós', 'Vós', 'Mim', 'Comigo', 'Contigo', 'Conosco',
+  'Consigo', 'Alguém', 'Alguem', 'Ninguém', 'Ninguem', 'Qualquer', 'Quaisquer', 'Ambos',
+  'Ambas', 'Demais', 'Bastante', 'Vários', 'Varios', 'Várias', 'Varias',
+  // Aberturas de fala / verbos / adjetivos / interjeições
+  'Bom', 'Boa', 'Bons', 'Boas', 'Bem', 'Mal', 'Claro', 'Certo', 'Certa', 'Exato', 'Ótimo',
+  'Otimo', 'Ótima', 'Otima', 'Pronto', 'Pronta', 'Calma', 'Olha', 'Olhe', 'Veja', 'Vejam',
+  'Escuta', 'Escute', 'Espera', 'Espere', 'Pare', 'Vamos', 'Vai', 'Vou', 'Vem', 'Venha',
+  'Fica', 'Fique', 'Deixa', 'Deixe', 'Preciso', 'Precisa', 'Precisamos', 'Depende', 'Acho',
+  'Sei', 'Sabia', 'Sabe', 'Posso', 'Podemos', 'Quero', 'Quer', 'Queremos', 'Tenho', 'Tem',
+  'Temos', 'Estou', 'Está', 'Estamos', 'Estão', 'Estava', 'Estavam', 'Fui', 'Fomos', 'Sou',
+  'Somos', 'São', 'Seja', 'Sejam', 'Fale', 'Fala', 'Diga', 'Diz', 'Conte', 'Conta',
+  'Desculpa', 'Desculpe', 'Perdão', 'Perdao', 'Obrigado', 'Obrigada', 'Parabéns', 'Parabens',
+  'Socorro', 'Cuidado', 'Basta', 'Chega', 'Mentira', 'Impossível', 'Impossivel', 'Possível',
+  'Possivel', 'Estranho', 'Estranha', 'Curioso', 'Curiosa', 'Sério', 'Serio', 'Novo', 'Nova',
+  'Velho', 'Velha', 'Grande', 'Pequeno', 'Pequena', 'Forte', 'Livre', 'Cheio', 'Cheia',
+  'Vazio', 'Vazia', 'Junto', 'Juntos', 'Sozinho', 'Sozinha', 'Aberto', 'Aberta', 'Fechado',
+  'Fechada', 'Escuro', 'Escura', 'Frio', 'Fria', 'Quente', 'Errado', 'Errada', 'Fácil',
+  'Facil', 'Difícil', 'Dificil', 'Rápido', 'Rapido', 'Devagar', 'Cedo', 'Somente', 'Acaso',
+  'Aliás', 'Alias', 'Enfim', 'Afinal', 'Portanto', 'Contudo', 'Todavia', 'Entretanto',
+  'Apesar', 'Durante', 'Segundo', 'Conforme', 'Diante', 'Perante', 'Contra', 'Salvo',
+  'Exceto', 'Acima', 'Abaixo', 'Atrás', 'Atras', 'Adiante', 'Além', 'Alem', 'Aonde',
+  'Donde', 'Cujo', 'Cuja', 'Pois', 'Jamais', 'Breve', 'Algo', 'Próprio', 'Proprio',
+  'Própria', 'Propria', 'Único', 'Unico', 'Única', 'Unica', 'Dado', 'Dada', 'Visto',
+  'Feito', 'Feita', 'Dito',
+  // Substantivos comuns de cena / estrutura / objetos
+  'Bancada', 'Teste', 'Mesa', 'Cadeira', 'Janela', 'Parede', 'Chão', 'Chao', 'Teto',
+  'Corredor', 'Quarto', 'Cozinha', 'Escritório', 'Escritorio', 'Oficina', 'Laboratório',
+  'Laboratorio', 'Hospital', 'Escola', 'Colégio', 'Colegio', 'Faculdade', 'Universidade',
+  'Prédio', 'Predio', 'Apartamento', 'Loja', 'Mercado', 'Praça', 'Praca', 'Avenida',
+  'Estrada', 'Ponte', 'Cais', 'Estacao', 'Vagão', 'Vagao', 'Plataforma', 'Pátio', 'Patio',
+  'Salão', 'Salao', 'Porão', 'Porao', 'Subsolo', 'Cúpula', 'Cupula', 'Galeria', 'Cripta',
+  'Masmorra', 'Bunker', 'Setor', 'Módulo', 'Modulo', 'Núcleo', 'Nucleo', 'Protocolo',
+  'Horizonte', 'Relatório', 'Relatorio', 'Arquivo', 'Caderno', 'Diário', 'Diario',
+  'Bilhete', 'Foto', 'Fotografia', 'Telefone', 'Celular', 'Computador', 'Tela', 'Caixa',
+  'Bolsa', 'Mala', 'Casaco', 'Lanterna', 'Relógio', 'Relogio', 'Medalhão', 'Medalhao',
+  'Amuleto', 'Pergaminho', 'Escudo', 'Adaga', 'Taverna', 'Armazém', 'Armazem', 'Navio',
+  'Barca',
   // EN common sentence starters
   'The', 'And', 'But', 'When', 'Where', 'What', 'Who', 'Why', 'How', 'Then', 'After',
   'Before', 'Now', 'Here', 'There', 'This', 'That', 'These', 'Those', 'They', 'Them',
   'She', 'Her', 'His', 'Him', 'Our', 'Your', 'From', 'With', 'Into', 'Over', 'Under',
   'Chapter', 'Part', 'Prologue', 'Epilogue', 'Page', 'Yes', 'Not', 'All', 'Some', 'One',
   'Two', 'Three', 'Just', 'Only', 'Still', 'Never', 'Always', 'Maybe', 'While', 'During',
+]);
+
+const NAME_WHITELIST_CEDILLA = new Set(['Gonçalo', 'Lourenço', 'Conceição', 'Assunção', 'Graça', 'Esperança']);
+const NAME_WHITELIST_SUFFIX = new Set([
+  'Clemente', 'Conceição', 'Assunção', 'Fernando', 'Armando', 'Orlando', 'Rolando',
+  'Bernardo', 'Maria', 'Valéria',
 ]);
 
 const ITEM_TERMS = [
@@ -46,12 +90,27 @@ const ITEM_TERMS = [
 ];
 
 const LOCATION_CUES = [
+  'bancada', 'oficina', 'escritório', 'escritorio', 'sala', 'quarto', 'cozinha',
+  'apartamento', 'prédio', 'predio', 'casa', 'loja', 'café', 'cafe', 'bar', 'restaurante',
+  'estúdio', 'estudio', 'galpão', 'galpao', 'garagem', 'clínica', 'clinica', 'delegacia',
+  'universidade', 'faculdade', 'colégio', 'colegio', 'auditório', 'auditorio', 'arquivo',
+  'armazém', 'armazem', 'subestação', 'subestacao', 'bunker', 'cúpula', 'cupula',
   'castelo', 'mansão', 'mansao', 'floresta', 'estação', 'estacao', 'porto', 'templo',
   'farol', 'taverna', 'biblioteca', 'torre', 'catedral', 'ruínas', 'ruinas', 'caverna',
-  'praça', 'praca', 'hospital', 'escola', 'mansão', 'salão', 'salao', 'porão', 'porao',
+  'praça', 'praca', 'hospital', 'escola', 'salão', 'salao', 'porão', 'porao',
   'cais', 'ponte', 'vila', 'aldeia', 'deserto', 'palácio', 'palacio', 'cripta', 'laboratório',
-  'laboratorio', 'hotel', 'vagão', 'vagao', 'convés', 'conves', 'jardim', 'subsolo',
+  'laboratorio', 'hotel', 'vagão', 'vagao', 'convés', 'conves', 'jardim', 'subsolo', 'corredor',
 ];
+
+const FANTASY_CUE_RE = /\b(reino|castelo|espada|magia|drag[ãa]o|cidadela|masmorra|coroa)\b/i;
+
+const FALLBACK_LOCATIONS: Record<RuleProfileId, string[]> = {
+  d20_light: ['Ambiente Principal', 'Corredor Lateral', 'Área Reservada'],
+  narrative_2d6: ['Pátio Interno', 'Corredor Silencioso', 'Café da Esquina'],
+  investigation: ['Arquivo Fechado', 'Corredor das Sombras', 'Sala do Relógio'],
+};
+
+const MEDIEVAL_FALLBACK_LOCATIONS = ['Pátio da Cidadela', 'Estrada Antiga', 'Salão das Bandeiras'];
 
 const FALLBACK_ITEMS: Record<RuleProfileId, string[]> = {
   d20_light: ['Selo do Reino', 'Pergaminho Antigo', 'Chave de Bronze', 'Frasco Rubro'],
@@ -59,11 +118,32 @@ const FALLBACK_ITEMS: Record<RuleProfileId, string[]> = {
   investigation: ['Diário Manchado', 'Chave de Latão', 'Bilhete Cifrado', 'Lente Quebrada'],
 };
 
-const FALLBACK_LOCATIONS: Record<RuleProfileId, string[]> = {
-  d20_light: ['Pátio da Cidadela', 'Estrada Antiga', 'Salão das Bandeiras'],
-  narrative_2d6: ['Pátio Interno', 'Corredor Silencioso', 'Café da Esquina'],
-  investigation: ['Arquivo Fechado', 'Corredor das Sombras', 'Sala do Relógio'],
-};
+const SPEECH_VERBS =
+  'disse|perguntou|respondeu|sussurrou|explicou|gritou|alertou|pediu|contou|insistiu|murmurou|falou|afirmou|retrucou';
+const ACTION_VERBS =
+  'abriu|olhou|pegou|entrou|saiu|examinou|encontrou|descobriu|aguardava|segurava|percebeu|revisava|ergueu|sorriu|acenou|chamou|correu|parou|apontou';
+
+const PLACE_PREFIX_RE =
+  /\b(?:porto|castelo|mans[ãa]o|floresta|esta[çc][ãa]o|templo|farol|taverna|biblioteca|torre|cidade|vila|ilha|pal[áa]cio|cripta|hotel|catedral|navio|rua|avenida|pra[çc]a|sal[ãa]o|p[áa]tio|bunker|c[úu]pula)\s+(?:de|da|do|das|dos)?\s*$/i;
+
+function normalizeCap(word: string): string {
+  if (!word) return '';
+  return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+}
+
+function isNonNameWord(word: string): boolean {
+  if (STOPWORDS.has(word) || STOPWORDS.has(normalizeCap(word))) return true;
+  if (NAME_WHITELIST_SUFFIX.has(word)) return false;
+  if (/mente$/i.test(word)) return true;
+  if (/(?:ç[ãa]o|ç[õo]es|s[ãa]o|s[õo]es|dade|dades|mento|mentos|agem|agens|[êe]ncia|[âa]ncia|ismo)$/i.test(word)) {
+    return true;
+  }
+  if (/(?:ando|endo|indo|aram|eram|iram|avam|iam|emos|amos|imos|aria|eria|iria|asse|esse|isse|arem|erem|irem)$/i.test(word)) {
+    return true;
+  }
+  if (word.includes('ç') && !NAME_WHITELIST_CEDILLA.has(word)) return true;
+  return false;
+}
 
 function detectTone(text: string, suggested: RuleProfileId): string {
   const lower = text.toLowerCase();
@@ -103,54 +183,128 @@ function truncate(text: string, maxLen: number): string {
   return (lastSpace > 40 ? cut.slice(0, lastSpace) : cut).replace(/[,;:\s]+$/, '') + '…';
 }
 
-const SPEECH_VERB_RE = /\b(disse|perguntou|respondeu|sussurrou|explicou|gritou|alertou|pediu|contou|insistiu|murmurou|falou|afirmou|retrucou)\b/i;
+interface CandidateStats {
+  name: string;
+  compoundCount: number;
+  speechOrActionCount: number;
+  midCount: number;
+  startCount: number;
+  score: number;
+}
+
+function isSentenceStart(text: string, index: number): boolean {
+  let i = index - 1;
+  while (i >= 0 && (text[i] === ' ' || text[i] === '\t')) i--;
+  if (i < 0) return true;
+  return /[\n\r.!?…:;—–\-"“”'‘«([]/.test(text[i]);
+}
 
 function extractNpcs(text: string, tone: string): NPC[] {
-  const counts = new Map<string, number>();
-  // Nomes próprios capitalizados no corpo das frases
+  // Mapa de frequência minúscula para distinguir vocabulário comum de nomes próprios
+  const lowerFreq = new Map<string, number>();
+  const lowerRe = /\b([a-zà-ý]{3,20})\b/g;
+  let lm: RegExpExecArray | null;
+  while ((lm = lowerRe.exec(text)) !== null) {
+    const w = lm[1];
+    lowerFreq.set(w, (lowerFreq.get(w) ?? 0) + 1);
+  }
+
+  const statsMap = new Map<string, CandidateStats>();
+  const ensureStats = (name: string): CandidateStats => {
+    let s = statsMap.get(name);
+    if (!s) {
+      s = { name, compoundCount: 0, speechOrActionCount: 0, midCount: 0, startCount: 0, score: 0 };
+      statsMap.set(name, s);
+    }
+    return s;
+  };
+
+  const beforeSpeechRe = new RegExp(`(?:${SPEECH_VERBS})\\s+$`, 'i');
+  const afterSpeechOrActionRe = new RegExp(`^\\s+(?:${SPEECH_VERBS}|${ACTION_VERBS})\\b`, 'i');
   const nameRe = /\b([A-ZÀ-Ý][a-zà-ý]{2,18})(?:\s+([A-ZÀ-Ý][a-zà-ý]{2,18}))?\b/g;
 
   let m: RegExpExecArray | null;
   while ((m = nameRe.exec(text)) !== null) {
     const first = m[1];
     const second = m[2];
-    if (STOPWORDS.has(first)) continue;
-    const candidate = second && !STOPWORDS.has(second) ? `${first} ${second}` : first;
-    // Ignorar se aparece só como parte de palavra em maiúsculas ou nome muito genérico
+    if (isNonNameWord(first)) continue;
+
+    // Ignorar se precedido diretamente por prefixo de lugar/embarcação
+    const prev25 = text.slice(Math.max(0, m.index - 28), m.index);
+    if (PLACE_PREFIX_RE.test(prev25)) continue;
+
+    const validSecond = Boolean(second && !isNonNameWord(second));
+    const candidate = validSecond ? `${first} ${second}` : first;
     if (candidate.length < 3) continue;
 
-    // Bônus de peso (+2) se o nome aparecer em diálogo ou perto de verbo de fala
-    const lineStart = text.lastIndexOf('\n', m.index) + 1;
-    const lineEndIdx = text.indexOf('\n', m.index);
-    const line = text.slice(lineStart, lineEndIdx === -1 ? text.length : lineEndIdx);
-    const windowText = text.slice(Math.max(0, m.index - 28), Math.min(text.length, m.index + candidate.length + 28));
-    const isDialogue = /^[—–"“]/.test(line.trim()) || SPEECH_VERB_RE.test(windowText);
-    const weight = isDialogue ? 3 : 1;
+    const st = ensureStats(candidate);
+    const isStart = isSentenceStart(text, m.index);
+    const prevChunk = text.slice(Math.max(0, m.index - 24), m.index);
+    const nextChunk = text.slice(m.index + candidate.length, Math.min(text.length, m.index + candidate.length + 24));
 
-    counts.set(candidate, (counts.get(candidate) ?? 0) + weight);
+    const isVocative = /,\s*$/.test(prevChunk) && /^[.!?,;—–\s\n]/.test(nextChunk);
+    const hasSpeechOrAction =
+      beforeSpeechRe.test(prevChunk) || afterSpeechOrActionRe.test(nextChunk) || isVocative;
+
+    if (validSecond) {
+      st.compoundCount += 1;
+      st.score += 4;
+    }
+    if (hasSpeechOrAction) {
+      st.speechOrActionCount += 1;
+      st.score += 3;
+    }
+    if (!isStart) {
+      st.midCount += 1;
+      st.score += 2;
+    } else {
+      st.startCount += 1;
+      st.score += 1;
+    }
   }
 
-  // Unificar "Ana" com "Ana Silva" se o nome composto aparecer
-  const entries = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+  // Filtragem estrita contra falsos positivos em início de frase/diálogo
+  const accepted: CandidateStats[] = [];
+  for (const st of statsMap.values()) {
+    const firstWordLower = st.name.split(' ')[0].toLowerCase();
+    const lowerCount = lowerFreq.get(firstWordLower) ?? 0;
+    const isValid =
+      st.compoundCount > 0 ||
+      st.speechOrActionCount > 0 ||
+      (st.midCount >= 1 && st.midCount + st.startCount >= 2 && st.midCount >= lowerCount) ||
+      (st.startCount >= 3 && lowerCount === 0);
+    if (isValid) accepted.push(st);
+  }
+
+  accepted.sort((a, b) => b.score - a.score || (b.compoundCount - a.compoundCount));
+
   const picked: string[] = [];
-  for (const [name, freq] of entries) {
-    if (freq < 2 && picked.length >= 4) break;
-    const firstWord = name.split(' ')[0];
-    if (picked.some((p) => p === name || p.startsWith(firstWord + ' ') || (name.includes(' ') && p === firstWord))) {
+  for (const st of accepted) {
+    const firstWord = st.name.split(' ')[0];
+    if (
+      picked.some(
+        (p) =>
+          p === st.name ||
+          p.startsWith(firstWord + ' ') ||
+          (st.name.includes(' ') && p === firstWord),
+      )
+    ) {
       continue;
     }
-    picked.push(name);
+    picked.push(st.name);
     if (picked.length >= 6) break;
   }
 
   const sentences = splitSentences(text);
+  const stripLeadPunct = (s: string) => s.replace(/^[—–\-"“”\s]+/, '').trim();
   const npcs: NPC[] = picked.map((name, idx) => {
     const mentions = sentences.filter((s) => s.includes(name));
-    const goalSnippet = mentions[0] ? truncate(mentions[0], 110) : `Envolvido diretamente nos acontecimentos atuais (${tone.toLowerCase()}).`;
-    const secretSnippet =
-      mentions[1]
-        ? `Indício nos registros: "${truncate(mentions[1], 110)}"`
-        : `Esconde um detalhe decisivo sobre os próximos passos de ${name}.`;
+    const goalSnippet = mentions[0]
+      ? truncate(stripLeadPunct(mentions[0]), 110)
+      : `Envolvido diretamente nos acontecimentos atuais (${tone.toLowerCase()}).`;
+    const secretSnippet = mentions[1]
+      ? `Indício nos registros: "${truncate(stripLeadPunct(mentions[1]), 110)}"`
+      : `Esconde um detalhe decisivo sobre os próximos passos de ${name}.`;
     return {
       id: `npc-${idx + 1}`,
       name,
@@ -159,17 +313,12 @@ function extractNpcs(text: string, tone: string): NPC[] {
     };
   });
 
-  if (npcs.length < 3) {
-    const fallbacks: NPC[] = [
+  // Só usa NPCs genéricos se realmente nenhum personagem real foi identificado
+  if (npcs.length === 0) {
+    return [
       { id: 'npc-f1', name: 'O Guardião', goal: 'Protege o acesso às áreas restritas da história.', secret: 'Sabe mais sobre a origem do conflito do que revela.' },
       { id: 'npc-f2', name: 'A Testemunha', goal: 'Deseja sair ilesa antes que a verdade venha à tona.', secret: 'Guardou uma mensagem crucial no último encontro.' },
-      { id: 'npc-f3', name: 'O Mensageiro', goal: 'Entregar uma ordem urgente antes do anoitecer.', secret: 'Foi pressionado a omitir um nome importante.' },
-      { id: 'npc-f4', name: 'O Arquivista', goal: 'Manter os registros antigos intactos.', secret: 'Esconde a última página rasgada do relatório.' },
     ];
-    for (const fb of fallbacks) {
-      if (npcs.length >= 4) break;
-      if (!npcs.some((n) => n.name === fb.name)) npcs.push(fb);
-    }
   }
 
   return npcs.slice(0, 6);
@@ -179,8 +328,9 @@ function extractLocations(text: string, suggested: RuleProfileId): string[] {
   const found: string[] = [];
   const lower = text.toLowerCase();
 
-  // Expressões explícitas como "castelo de X", "estação Aurora", "cidade de Y"
-  const placeRe = /\b(?:castelo|mans[ãa]o|floresta|esta[çc][ãa]o|porto|templo|farol|taverna|biblioteca|torre|cidade|vila|ilha|pal[áa]cio|cripta|hotel|catedral)\s+(?:de|da|do|das|dos)?\s*([A-ZÀ-Ý][a-zà-ý]+(?:\s+[A-ZÀ-Ý][a-zà-ý]+)?)/g;
+  // Expressões explícitas como "castelo de X", "estação Aurora", "bancada da oficina"
+  const placeRe =
+    /\b(?:castelo|mans[ãa]o|floresta|esta[çc][ãa]o|porto|templo|farol|taverna|biblioteca|torre|cidade|vila|ilha|pal[áa]cio|cripta|hotel|catedral|bancada|oficina|escrit[óo]rio|garagem|delegacia|cl[íi]nica|universidade|faculdade|col[ée]gio|audit[óo]rio|subesta[çc][ãa]o)\s+(?:de|da|do|das|dos)?\s*([A-ZÀ-Ý][a-zà-ý]+(?:\s+[A-ZÀ-Ý][a-zà-ý]+)?)/g;
   let m: RegExpExecArray | null;
   while ((m = placeRe.exec(text)) !== null) {
     const phrase = m[0].replace(/\s+/g, ' ').trim();
@@ -191,7 +341,8 @@ function extractLocations(text: string, suggested: RuleProfileId): string[] {
 
   if (found.length < 4) {
     for (const cue of LOCATION_CUES) {
-      if (lower.includes(cue)) {
+      const cueRe = new RegExp(`\\b${cue}\\b`, 'i');
+      if (cueRe.test(lower)) {
         const label = cue.charAt(0).toUpperCase() + cue.slice(1);
         if (!found.some((f) => f.toLowerCase().includes(cue))) found.push(label);
       }
@@ -199,9 +350,14 @@ function extractLocations(text: string, suggested: RuleProfileId): string[] {
     }
   }
 
-  for (const fb of FALLBACK_LOCATIONS[suggested]) {
+  const fallbacks =
+    suggested === 'd20_light' && FANTASY_CUE_RE.test(text)
+      ? MEDIEVAL_FALLBACK_LOCATIONS
+      : FALLBACK_LOCATIONS[suggested];
+
+  for (const fb of fallbacks) {
     if (found.length >= 3) break;
-    if (!found.includes(fb)) found.push(fb);
+    if (!found.some((f) => f.toLowerCase() === fb.toLowerCase())) found.push(fb);
   }
   return found.slice(0, 5);
 }
@@ -261,6 +417,33 @@ function extractPassages(allowed: Chapter[]): string[] {
   return selected.slice(0, 12);
 }
 
+/** Recalcula cenário, abertura e ganchos quando o usuário edita NPCs ou locais manualmente. */
+export function rebuildLoreSummary(lore: LorePack, latestTitle?: string): LorePack {
+  const mainNpc = lore.npcs[0]?.name ?? 'um contato local';
+  const secondNpc = lore.npcs[1]?.name ?? 'uma figura desconhecida';
+  const mainPlace = lore.locations[0] ?? 'o ponto central da história';
+  const mainItem = lore.items[0] ?? 'uma pista decisiva';
+  const chapterLabel = latestTitle ?? `Cap. ${lore.chapterLimit}`;
+
+  const setting = `${lore.title} — ${lore.tone}. A campanha parte de "${chapterLabel}" (capítulos 1–${lore.chapterLimit} de ${lore.totalChapters}), com o grupo em torno de ${mainPlace}.`;
+  const snippet = lore.passages[0] ? ` “${truncate(lore.passages[0], 220)}”` : '';
+  const openingScene =
+    `A mesa se abre em ${mainPlace}, logo após os eventos de "${chapterLabel}".${snippet} ` +
+    `Sinais ligados a ${mainNpc} e rumores envolvendo ${mainItem.toLowerCase()} colocam o grupo diante de uma escolha imediata.`;
+  const hooks = [
+    `Procurar ${mainNpc} em ${mainPlace} para saber o que realmente aconteceu`,
+    `Examinar ${mainItem.toLowerCase()} em busca de pistas sobre ${secondNpc}`,
+    `Observar discretamente os arredores de ${mainPlace} antes de agir`,
+  ];
+
+  return {
+    ...lore,
+    setting,
+    openingScene,
+    hooks,
+  };
+}
+
 export function extractLore(input: {
   title: string;
   sourceName?: string;
@@ -273,48 +456,33 @@ export function extractLore(input: {
   const allowed = limitToChapter(input.chapters, safeLimit);
   const allowedText = allowed.map((c) => `${c.title}\n${c.text}`).join('\n\n');
 
-  const suggestedRules = detectProfile(allowedText);
-  const tone = detectTone(allowedText, suggestedRules);
+  const suggestedRules = detectProfile(`${input.title}\n${allowedText}`);
+  const tone = detectTone(`${input.title}\n${allowedText}`, suggestedRules);
   const npcs = extractNpcs(allowedText, tone);
-  const locations = extractLocations(allowedText, suggestedRules);
+  const locations = extractLocations(`${input.title}\n${allowedText}`, suggestedRules);
   const items = extractItems(allowedText, suggestedRules);
   const passages = extractPassages(allowed);
   const chunks = buildStoryChunks(allowed);
 
   const lastChapter = allowed[allowed.length - 1];
   const latestTitle = lastChapter?.title || 'Início';
-  const mainNpc = npcs[0]?.name ?? 'um contato local';
-  const secondNpc = npcs[1]?.name ?? 'uma figura desconhecida';
-  const mainPlace = locations[0] ?? 'o ponto central da história';
-  const mainItem = items[0] ?? 'uma pista decisiva';
 
-  const setting = `${input.title} — ${tone}. A campanha parte de "${latestTitle}" (capítulos 1–${safeLimit} de ${totalChapters}), com o grupo em torno de ${mainPlace}.`;
-
-  const snippet = passages[0] ? ` “${truncate(passages[0], 220)}”` : '';
-  const openingScene =
-    `A mesa se abre em ${mainPlace}, logo após os eventos de "${latestTitle}".${snippet} ` +
-    `Sinais ligados a ${mainNpc} e rumores envolvendo ${mainItem.toLowerCase()} colocam o grupo diante de uma escolha imediata.`;
-
-  const hooks = [
-    `Procurar ${mainNpc} em ${mainPlace} para saber o que realmente aconteceu`,
-    `Examinar ${mainItem.toLowerCase()} em busca de pistas sobre ${secondNpc}`,
-    `Observar discretamente os arredores de ${mainPlace} antes de agir`,
-  ];
-
-  return {
+  const base: LorePack = {
     title: input.title,
     sourceName: input.sourceName,
     chapterLimit: safeLimit,
     totalChapters,
-    setting,
+    setting: '',
     tone,
-    openingScene,
+    openingScene: '',
     npcs,
-    hooks,
+    hooks: [],
     locations,
     items,
     passages,
     chunks,
     suggestedRules,
   };
+
+  return rebuildLoreSummary(base, latestTitle);
 }
