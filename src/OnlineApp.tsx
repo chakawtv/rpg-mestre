@@ -5,11 +5,17 @@ import {
 } from './core/rules/characters';
 import {
   deleteHostedRoom,
+  downloadJsonFile,
   formatRelativeTime,
   listHostedRooms,
   loadGuestSession,
+  parseCampaignBundle,
+  saveHostedRoom,
+  serializeCampaignBundle,
   type SavedRoom,
 } from './core/storage/campaignCache';
+import { ensurePlotState } from './core/plot/plotEngine';
+import { genCode } from './core/multiplayer/room';
 import {
   hostSession,
   joinSession,
@@ -20,7 +26,7 @@ import {
 import StoryStudio from './components/StoryStudio';
 import RuleSelector from './components/RuleSelector';
 import GameTable from './components/GameTable';
-import type { Attribute, LorePack, RuleProfileId } from './types';
+import type { Attribute, LorePack, PlotEdit, RuleProfileId } from './types';
 
 export default function OnlineApp({
   onBack,
@@ -148,6 +154,58 @@ export default function OnlineApp({
     refreshSaved();
   };
 
+  const handleExportOnline = () => {
+    if (!snap) return;
+    const host = snap.state.players.find((p) => p.id === snap.hostId) ?? snap.state.players[0];
+    const saved: SavedRoom = {
+      code,
+      phase: snap.phase,
+      hostId: snap.hostId,
+      hostName: host?.name ?? 'Anfitrião',
+      maxPlayers: snap.maxPlayers,
+      updatedAt: Date.now(),
+      state: snap.state,
+    };
+    const content = serializeCampaignBundle({
+      version: 1,
+      kind: 'room',
+      exportedAt: Date.now(),
+      room: saved,
+    });
+    downloadJsonFile(`sala-${code.toLowerCase()}-t${snap.state.turn}.json`, content);
+    setInfo(`Backup da sala ${code} exportado em JSON.`);
+  };
+
+  const handleImportOnline = async (file: File) => {
+    setError('');
+    setInfo('');
+    try {
+      const raw = await file.text();
+      const bundle = parseCampaignBundle(raw);
+      let room: SavedRoom;
+      if (bundle.kind === 'room') {
+        room = { ...bundle.room, updatedAt: Date.now(), state: ensurePlotState(bundle.room.state) };
+      } else {
+        const normalized = ensurePlotState(bundle.state);
+        const host = normalized.players[0];
+        room = {
+          code: genCode((c) => savedRooms.some((r) => r.code === c)),
+          phase: 'playing',
+          hostId: host?.id ?? 'p0',
+          hostName: host?.name ?? 'Anfitrião',
+          maxPlayers: Math.max(normalized.players.length, 4),
+          updatedAt: Date.now(),
+          state: normalized,
+        };
+      }
+      saveHostedRoom(room);
+      refreshSaved();
+      setInfo(`Sala ${room.code} importada! Clique em "Reabrir sala ${room.code}" para hospedar.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao importar backup JSON.');
+    }
+  };
+
   if (snap) {
     return (
       <GameTable
@@ -157,6 +215,8 @@ export default function OnlineApp({
         onAct={(action: string, attr: Attribute, itemName?: string, autoAttr?: boolean) =>
           session.current?.act(action, attr, itemName, autoAttr)
         }
+        onEditPlot={(edit: PlotEdit) => session.current?.editPlot(edit)}
+        onExport={handleExportOnline}
         onExit={handleLeave}
         online={{
           code,
@@ -174,6 +234,25 @@ export default function OnlineApp({
 
   return (
     <div className="animate-fade-in space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[rgba(236,224,200,0.09)] bg-[#13151a] px-4 py-2.5">
+        <span className="text-xs text-[#a8abb6]">
+          Importe um backup `.json` para reabrir a sala ou campanha neste aparelho.
+        </span>
+        <label className="btn-ghost cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium">
+          Importar sala/campanha (.json)
+          <input
+            type="file"
+            accept=".json,application/json"
+            className="sr-only"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void handleImportOnline(f);
+              e.target.value = '';
+            }}
+          />
+        </label>
+      </div>
+
       {/* Salas salvas em cache do anfitrião */}
       {savedRooms.length > 0 && (
         <section className="surface-panel space-y-4 rounded-2xl border-[rgba(214,163,84,0.36)] p-5 sm:p-6">

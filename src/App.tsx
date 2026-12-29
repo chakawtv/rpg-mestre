@@ -13,17 +13,21 @@ import {
 import { executePlayerTurn } from './core/multiplayer/room';
 import { createInitialLog } from './core/narrator/MockNarrator';
 import { isAiActive, SmartNarrator } from './core/narrator/GeminiNarrator';
+import { createInitialPlot, applyPlotEdit, ensurePlotState } from './core/plot/plotEngine';
 import {
   clearLocalCampaign,
+  downloadJsonFile,
   loadLocalCampaign,
+  parseCampaignBundle,
   saveLocalCampaign,
+  serializeCampaignBundle,
 } from './core/storage/campaignCache';
 import StoryStudio from './components/StoryStudio';
 import RuleSelector from './components/RuleSelector';
 import GameTable from './components/GameTable';
 import AiSettingsModal from './components/AiSettingsModal';
 import OnlineApp from './OnlineApp';
-import type { Attribute, GameState, LorePack, RuleProfileId } from './types';
+import type { Attribute, GameState, LorePack, PlotEdit, RuleProfileId } from './types';
 
 const ATTR_SHORT: { key: Attribute; label: string }[] = [
   { key: 'forca', label: 'FOR' },
@@ -98,6 +102,7 @@ function LocalApp({ aiEnabled }: { aiEnabled: boolean }) {
       log: initial.log,
       pendingChallenge: initial.pendingChallenge,
       worldFacts: [],
+      plot: createInitialPlot(lore, players, rules.id, seed),
     });
   };
 
@@ -105,13 +110,46 @@ function LocalApp({ aiEnabled }: { aiEnabled: boolean }) {
     if (savedLocal) {
       setInfo('');
       setError('');
-      setState(savedLocal);
+      setState(ensurePlotState(savedLocal));
     }
   };
 
   const handleDiscardSaved = () => {
     clearLocalCampaign();
     setSavedLocal(null);
+  };
+
+  const handleExportLocal = () => {
+    if (!state) return;
+    const slug = (state.lore?.title ?? 'campanha-livre')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    const content = serializeCampaignBundle({
+      version: 1,
+      kind: 'local',
+      exportedAt: Date.now(),
+      state,
+    });
+    downloadJsonFile(`rpg-${slug || 'campanha'}-t${state.turn}.json`, content);
+    setInfo('Backup JSON exportado.');
+  };
+
+  const handleImportLocal = async (file: File) => {
+    setError('');
+    setInfo('');
+    try {
+      const raw = await file.text();
+      const bundle = parseCampaignBundle(raw);
+      const loadedState = bundle.kind === 'room' ? bundle.room.state : bundle.state;
+      const normalized = ensurePlotState(loadedState);
+      saveLocalCampaign(normalized);
+      setSavedLocal(normalized);
+      setState(normalized);
+      setInfo('Campanha importada com sucesso!');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao importar JSON.');
+    }
   };
 
   const handleAct = async (
@@ -138,9 +176,13 @@ function LocalApp({ aiEnabled }: { aiEnabled: boolean }) {
     setBusy(false);
   };
 
+  const handleEditPlot = (edit: PlotEdit) => {
+    setState((prev) => (prev ? applyPlotEdit(prev, edit) : prev));
+  };
+
   const handleMasterTurn = () => {
     if (!state || state.activeIndex !== -1) return;
-    const place = state.lore?.locations[state.turn % Math.max(1, state.lore.locations.length)];
+    const place = state.plot?.location ?? state.lore?.locations[state.turn % Math.max(1, state.lore.locations.length)];
     setState({
       ...state,
       ...advanceTurn(state),
@@ -167,6 +209,8 @@ function LocalApp({ aiEnabled }: { aiEnabled: boolean }) {
         info={info}
         onAct={handleAct}
         onMasterTurn={handleMasterTurn}
+        onEditPlot={handleEditPlot}
+        onExport={handleExportLocal}
         onExit={() => setState(null)}
       />
     );
@@ -174,7 +218,7 @@ function LocalApp({ aiEnabled }: { aiEnabled: boolean }) {
 
   return (
     <div className="animate-fade-in space-y-6">
-      {savedLocal && (
+      {savedLocal ? (
         <section className="surface-panel flex flex-wrap items-center justify-between gap-4 rounded-2xl border-[rgba(214,163,84,0.38)] p-4 sm:p-5">
           <div>
             <div className="font-mono-code text-[10px] uppercase tracking-[0.14em] text-[#d6a354]">
@@ -187,7 +231,7 @@ function LocalApp({ aiEnabled }: { aiEnabled: boolean }) {
               {savedLocal.rules.name} · {savedLocal.players.map((p) => p.name).join(', ')}
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               id="resume-local-btn"
@@ -196,6 +240,19 @@ function LocalApp({ aiEnabled }: { aiEnabled: boolean }) {
             >
               Continuar campanha
             </button>
+            <label className="btn-ghost cursor-pointer rounded-xl px-3.5 py-2 text-xs font-medium">
+              Importar .json
+              <input
+                type="file"
+                accept=".json,application/json"
+                className="sr-only"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleImportLocal(f);
+                  e.target.value = '';
+                }}
+              />
+            </label>
             <button
               type="button"
               onClick={handleDiscardSaved}
@@ -205,6 +262,40 @@ function LocalApp({ aiEnabled }: { aiEnabled: boolean }) {
             </button>
           </div>
         </section>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[rgba(236,224,200,0.09)] bg-[#13151a] px-4 py-2.5">
+          <span className="text-xs text-[#a8abb6]">
+            Tem um backup de outra sessão ou aparelho?
+          </span>
+          <label className="btn-ghost cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium">
+            Importar campanha (.json)
+            <input
+              type="file"
+              accept=".json,application/json"
+              className="sr-only"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void handleImportLocal(f);
+                e.target.value = '';
+              }}
+            />
+          </label>
+        </div>
+      )}
+
+      {(error || info) && (
+        <div className="space-y-2">
+          {info && (
+            <div className="rounded-xl border border-[rgba(214,163,84,0.35)] bg-[#d6a354]/10 px-4 py-2 text-xs text-[#f0d8a8]">
+              {info}
+            </div>
+          )}
+          {error && (
+            <div role="alert" className="rounded-xl border border-[rgba(207,84,84,0.45)] bg-[#cf5454]/12 px-4 py-2 text-xs text-[#f4c7c7]">
+              {error}
+            </div>
+          )}
+        </div>
       )}
 
       <div className="surface-panel space-y-7 rounded-2xl p-5 sm:p-7">

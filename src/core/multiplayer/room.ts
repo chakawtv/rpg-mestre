@@ -1,9 +1,16 @@
-import type { Attribute, GameState, LorePack, RuleProfileId, StateChange } from '../../types';
+import type { Attribute, GameState, LorePack, PlotEdit, RuleProfileId, StateChange } from '../../types';
 import { PROFILES, detectProfile } from '../rules/profiles';
 import { makePlayer } from '../rules/characters';
 import { advanceTurn, appendWorldFact, applyChanges, attributeTest } from '../rules/RuleEngine';
 import { evaluateAction } from '../rules/actionJudge';
 import { retrieveRelevantChunks } from '../lore/storyRag';
+import {
+  advancePlotOnTurn,
+  applyPlotEdit,
+  createInitialPlot,
+  ensurePlotState,
+  summarizePlotForNarrator,
+} from '../plot/plotEngine';
 import type { NarratorAdapter } from '../narrator/NarratorAdapter';
 import { createInitialLog } from '../narrator/MockNarrator';
 import type { SavedRoom } from '../storage/campaignCache';
@@ -57,6 +64,8 @@ export function createRoom(
   const maxPlayers = clamp(Math.round(opts.maxPlayers ?? 4), 1, 4);
   const initial = createInitialLog(lore, profile);
 
+  const seed = Math.floor(Math.random() * 2 ** 31);
+
   return {
     code: code.trim().toUpperCase(),
     phase: 'lobby',
@@ -69,26 +78,28 @@ export function createRoom(
       lore,
       activeIndex: 0,
       turn: 1,
-      seed: Math.floor(Math.random() * 2 ** 31),
+      seed,
       log: initial.log,
       pendingChallenge: initial.pendingChallenge,
       worldFacts: [],
+      plot: createInitialPlot(lore, [host], profile.id, seed),
     },
   };
 }
 
 export function restoreRoom(saved: SavedRoom): Room {
   const clonedState = JSON.parse(JSON.stringify(saved.state)) as GameState;
+  const restoredState = ensurePlotState({
+    ...clonedState,
+    worldFacts: Array.isArray(clonedState.worldFacts) ? clonedState.worldFacts : [],
+  });
   return {
     code: saved.code.trim().toUpperCase(),
     phase: saved.phase,
     hostId: saved.hostId,
     maxPlayers: clamp(Math.round(saved.maxPlayers || 4), 1, 4),
     playerTokens: saved.playerTokens ? { ...saved.playerTokens } : {},
-    state: {
-      ...clonedState,
-      worldFacts: Array.isArray(clonedState.worldFacts) ? clonedState.worldFacts : [],
-    },
+    state: restoredState,
   };
 }
 
@@ -155,14 +166,14 @@ export function joinRoom(
   }
   const p = makePlayer(room.state.players.length, room.state.rules, cleanName, archetype);
   if (token) room.playerTokens[p.id] = token;
-  room.state = { ...room.state, players: [...room.state.players, p] };
+  room.state = ensurePlotState({ ...room.state, players: [...room.state.players, p] });
   return { playerId: p.id };
 }
 
 export function startGame(room: Room, requester: string): string | null {
   if (requester !== room.hostId) return 'Só o anfitrião pode iniciar.';
   room.phase = 'playing';
-  room.state = { ...room.state, activeIndex: 0, turn: room.state.turn || 1 };
+  room.state = ensurePlotState({ ...room.state, activeIndex: 0, turn: room.state.turn || 1 });
   return null;
 }
 
@@ -174,16 +185,18 @@ export interface ExecuteTurnOptions {
 
 /**
  * Núcleo unificado de execução de turno (usado tanto no modo Local quanto no P2P autoritativo):
- * avalia dificuldade dinâmica, aplica bônus de item/condição, busca trechos BM25, narra e registra fatos.
+ * avalia dificuldade dinâmica, aplica bônus de item/condição, busca trechos BM25, narra,
+ * avança o motor de trama offline (atos, relógios, pistas, ameaças, reputação) e registra fatos.
  */
 export async function executePlayerTurn(
-  s: GameState,
+  rawState: GameState,
   actorId: string,
   action: string,
   attr: Attribute,
   narrator: NarratorAdapter,
   opts: ExecuteTurnOptions = {},
 ): Promise<{ nextState: GameState } | { error: string }> {
+  const s = ensurePlotState(rawState);
   const actor = s.players[s.activeIndex];
   if (!actor || actor.id !== actorId) return { error: 'Não é a sua vez.' };
   if (!opts.autoAttr && !ATTRS.includes(attr)) return { error: 'Atributo inválido.' };
@@ -224,6 +237,8 @@ export async function executePlayerTurn(
     3,
   ).map((c) => `[${c.chapterTitle}] ${c.text}`);
 
+  const plotSummary = summarizePlotForNarrator(s.plot, s.lore);
+
   const res = await narrator.narrate({
     scene: {
       lore: s.lore,
@@ -231,6 +246,8 @@ export async function executePlayerTurn(
       turn: s.turn,
       rules: s.rules.id,
       worldFacts: s.worldFacts,
+      plotSummary,
+      location: s.plot?.location,
     },
     actor: preparedActor,
     action: text,
@@ -240,9 +257,53 @@ export async function executePlayerTurn(
     roll,
   });
 
-  const allChanges = [...preChanges, ...res.stateChanges];
-  const updatedPlayers = applyChanges(preparedPlayers, res.stateChanges);
-  const updatedFacts = appendWorldFact(s.worldFacts, res.newFact);
+  const playersAfterNarrator = applyChanges(preparedPlayers, res.stateChanges);
+  const plotStep = advancePlotOnTurn({
+    plot: s.plot!,
+    lore: s.lore,
+    players: playersAfterNarrator,
+    actor: preparedActor,
+    action: text,
+    attr: evalResult.effectiveAttr,
+    roll,
+    turn: s.turn,
+    seed,
+  });
+
+  const allChanges = [...preChanges, ...res.stateChanges, ...plotStep.bonusChanges];
+  const updatedPlayers =
+    plotStep.bonusChanges.length > 0
+      ? applyChanges(playersAfterNarrator, plotStep.bonusChanges)
+      : playersAfterNarrator;
+
+  let nextPlot = plotStep.plot;
+  if (!nextPlot.ended && updatedPlayers.length > 0 && updatedPlayers.every((p) => p.hp <= 0)) {
+    nextPlot = {
+      ...nextPlot,
+      ended: 'derrota',
+      journal: [...nextPlot.journal, 'Crônica encerrada: grupo derrotado.'].slice(-24),
+    };
+    plotStep.events.push('Todos os heróis caíram. A crônica chega a um final sombrio.');
+  }
+
+  let updatedFacts = appendWorldFact(s.worldFacts, res.newFact);
+  for (const ev of plotStep.events) {
+    if (
+      ev.startsWith('Pista') ||
+      ev.startsWith('Ameaça superada') ||
+      ev.startsWith('A história avança') ||
+      ev.startsWith('Clímax')
+    ) {
+      updatedFacts = appendWorldFact(updatedFacts, ev);
+    }
+  }
+
+  const plotEntries = plotStep.events.map((ev) => ({
+    turn: s.turn,
+    actor: 'Trama',
+    kind: 'plot' as const,
+    text: ev,
+  }));
 
   let next: GameState = {
     ...s,
@@ -250,6 +311,7 @@ export async function executePlayerTurn(
     players: updatedPlayers,
     pendingChallenge: res.requestedTest,
     worldFacts: updatedFacts,
+    plot: nextPlot,
     log: [
       ...s.log,
       {
@@ -264,12 +326,13 @@ export async function executePlayerTurn(
         changes: allChanges,
         kind: 'action',
       },
+      ...plotEntries,
     ],
   };
 
   next = { ...next, ...advanceTurn(next) };
   if (opts.advanceMasterAutomatically && next.activeIndex === -1) {
-    const place = s.lore?.locations[s.turn % Math.max(1, s.lore.locations.length)];
+    const place = next.plot?.location ?? s.lore?.locations[s.turn % Math.max(1, s.lore.locations.length)];
     next = {
       ...next,
       log: [
@@ -288,6 +351,16 @@ export async function executePlayerTurn(
   }
 
   return { nextState: next };
+}
+
+/** Edição ao vivo da trama pelo anfitrião (Modo Mestre de verdade). */
+export function editRoomPlot(room: Room, requester: string, edit: PlotEdit): string | null {
+  if (requester !== room.hostId) return 'Apenas o anfitrião pode editar a trama ao vivo.';
+  if (!edit || typeof edit !== 'object' || typeof edit.t !== 'string') {
+    return 'Comando de trama inválido.';
+  }
+  room.state = applyPlotEdit(room.state, edit);
+  return null;
 }
 
 /** Turno autoritativo da sala P2P. */

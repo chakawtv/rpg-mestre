@@ -1,7 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { evaluateAction } from '../core/rules/actionJudge';
 import { getItemRollBonus, isHealingItem } from '../core/rules/characters';
-import type { Attribute, GameState, RollResult, StateChange } from '../types';
+import { buildSuggestedChoices } from '../core/plot/plotEngine';
+import { isTtsSupported, speakPtBr, stopTts } from '../core/audio/tts';
+import SessionRecapBanner from './SessionRecapBanner';
+import PlotTrackerPanel from './PlotTrackerPanel';
+import JournalAndNpcsPanel from './JournalAndNpcsPanel';
+import type { Attribute, GameState, PlotEdit, RollResult, StateChange } from '../types';
 
 const ATTR_META: { key: Attribute; label: string; short: string }[] = [
   { key: 'forca', label: 'Força', short: 'FOR' },
@@ -51,6 +56,8 @@ interface GameTableProps {
   info?: string;
   onAct: (action: string, attr: Attribute, itemName?: string, autoAttr?: boolean) => void;
   onMasterTurn?: () => void;
+  onEditPlot?: (edit: PlotEdit) => void;
+  onExport?: () => void;
   onExit: () => void;
   online?: OnlineTableMeta;
 }
@@ -62,6 +69,8 @@ export default function GameTable({
   info,
   onAct,
   onMasterTurn,
+  onEditPlot,
+  onExport,
   onExit,
   online,
 }: GameTableProps) {
@@ -69,7 +78,10 @@ export default function GameTable({
   const [attrChoice, setAttrChoice] = useState<Attribute | 'auto'>('auto');
   const [selectedItem, setSelectedItem] = useState<string | undefined>(undefined);
   const [copiedField, setCopiedField] = useState<'code' | 'link' | null>(null);
-  const [showSecrets, setShowSecrets] = useState(false);
+  const [autoVoice, setAutoVoice] = useState(false);
+  const [speakingIdx, setSpeakingIdx] = useState<number | null>(null);
+  const [revealedHookIds, setRevealedHookIds] = useState<Record<string, boolean>>({});
+  const lastSpokenLogLen = useRef(state.log.length);
 
   const activePlayer = state.activeIndex >= 0 ? state.players[state.activeIndex] : null;
   const isLobby = online?.phase === 'lobby';
@@ -78,6 +90,24 @@ export default function GameTable({
     : state.activeIndex >= 0;
   const isHost = online ? online.you === online.hostId : true;
   const inviteLink = online ? `${location.origin}${location.pathname}?sala=${online.code}` : '';
+  const ttsAvailable = isTtsSupported();
+  const suggestedChoices = buildSuggestedChoices(state, activePlayer);
+
+  useEffect(() => () => stopTts(), []);
+
+  useEffect(() => {
+    if (!autoVoice || !ttsAvailable) {
+      lastSpokenLogLen.current = state.log.length;
+      return;
+    }
+    if (state.log.length > lastSpokenLogLen.current) {
+      const latest = state.log[state.log.length - 1];
+      if (latest && (latest.kind === 'action' || latest.kind === 'master' || latest.kind === 'prologue')) {
+        speakPtBr(latest.text);
+      }
+    }
+    lastSpokenLogLen.current = state.log.length;
+  }, [state.log, autoVoice, ttsAvailable]);
 
   useEffect(() => {
     setSelectedItem(undefined);
@@ -148,6 +178,32 @@ export default function GameTable({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {ttsAvailable && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (autoVoice) stopTts();
+                  setAutoVoice((v) => !v);
+                }}
+                aria-pressed={autoVoice}
+                className={`rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors ${
+                  autoVoice
+                    ? 'border-[#d6a354] bg-[#d6a354]/18 text-[#f2cf8c]'
+                    : 'btn-ghost text-[#a8abb6]'
+                }`}
+              >
+                {autoVoice ? 'Voz: ligada' : 'Voz: desligada'}
+              </button>
+            )}
+            {onExport && (
+              <button
+                type="button"
+                onClick={onExport}
+                className="btn-ghost rounded-lg px-2.5 py-2 text-xs font-medium"
+              >
+                Exportar JSON
+              </button>
+            )}
             {online ? (
               <>
                 <div className="flex items-center gap-2 rounded-xl border border-[rgba(214,163,84,0.35)] bg-[#121419] px-3 py-1.5">
@@ -246,6 +302,7 @@ export default function GameTable({
       {/* Corpo principal: Narrativa + Fichas */}
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(290px,0.95fr)]">
         <div className="space-y-5">
+          <SessionRecapBanner state={state} onExport={onExport} />
           {state.lore && (
             <details
               open={state.log.length <= 2}
@@ -293,6 +350,17 @@ export default function GameTable({
                 )}
               </div>
             </details>
+          )}
+          {state.plot && (
+            <PlotTrackerPanel
+              plot={state.plot}
+              canMove={Boolean(isMyTurn && !busy && !isLobby)}
+              onTravel={(dest) => {
+                if (!isMyTurn || busy || isLobby) return;
+                setAction(`Ir para ${dest} observando o caminho`);
+                setAttrChoice('agilidade');
+              }}
+            />
           )}
           {isLobby && online ? (
             <section className="surface-panel space-y-4 rounded-2xl p-5">
@@ -377,10 +445,41 @@ export default function GameTable({
                     <span className="text-xs text-[#767a88]">{activePlayer.archetype}</span>
                   </div>
 
-                  {state.lore && state.lore.hooks.length > 0 && (
+                  {suggestedChoices.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[#d6a354]">
+                        Escolhas sugeridas do turno
+                      </div>
+                      <div className="grid gap-1.5 sm:grid-cols-2">
+                        {suggestedChoices.map((ch) => (
+                          <button
+                            key={ch.id}
+                            type="button"
+                            onClick={() => {
+                              setAction(ch.action);
+                              setAttrChoice(ch.attribute);
+                            }}
+                            className="flex items-start justify-between gap-2 rounded-xl border border-[rgba(236,224,200,0.12)] bg-[#13151a] px-3 py-2 text-left text-xs transition-colors hover:border-[#d6a354] hover:bg-[#d6a354]/10"
+                          >
+                            <span className="min-w-0">
+                              <span className="block font-semibold text-[#f3efe6]">{ch.label}</span>
+                              <span className="mt-0.5 block line-clamp-1 text-[11px] text-[#a8abb6]">
+                                {ch.action}
+                              </span>
+                            </span>
+                            <span className="font-mono-code shrink-0 rounded bg-[#1a1d24] px-1.5 py-0.5 text-[10px] uppercase text-[#e6c382]">
+                              {ch.tag}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {state.turn === 1 && state.lore && state.lore.hooks.length > 0 && (
                     <div className="space-y-1.5">
                       <div className="text-[11px] font-semibold uppercase tracking-wider text-[#767a88]">
-                        Sugestões da história
+                        Ganchos iniciais da história
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {state.lore.hooks.map((hook) => (
@@ -561,6 +660,7 @@ export default function GameTable({
             <div className="chronicle-scroll max-h-[520px] space-y-3.5 overflow-y-auto pr-1">
               {[...state.log].reverse().map((entry, idx) => {
                 const isPrologue = entry.kind === 'prologue';
+                const isPlot = entry.kind === 'plot';
                 const isMaster = entry.kind === 'master' || entry.actor === 'Mestre';
                 const outcomeMeta = entry.roll ? OUTCOME_STYLE[entry.roll.outcome] : null;
                 return (
@@ -569,15 +669,17 @@ export default function GameTable({
                     className={`rounded-xl border p-4 ${
                       isPrologue
                         ? 'border-[rgba(214,163,84,0.3)] bg-[#d6a354]/7'
-                        : isMaster
-                          ? 'border-[rgba(236,224,200,0.1)] bg-[#14161b]'
-                          : 'border-[rgba(236,224,200,0.12)] bg-[#1a1d24]'
+                        : isPlot
+                          ? 'border-[rgba(76,159,117,0.32)] bg-[#4c9f75]/8'
+                          : isMaster
+                            ? 'border-[rgba(236,224,200,0.1)] bg-[#14161b]'
+                            : 'border-[rgba(236,224,200,0.12)] bg-[#1a1d24]'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono-code text-[10px] uppercase tracking-wider text-[#767a88]">
-                          {isPrologue ? 'Prólogo' : `T${entry.turn}`}
+                          {isPrologue ? 'Prólogo' : isPlot ? 'Trama' : `T${entry.turn}`}
                         </span>
                         <strong className="font-semibold text-[#f3efe6]">{entry.actor}</strong>
                         {entry.attribute && (
@@ -591,13 +693,31 @@ export default function GameTable({
                           </span>
                         )}
                       </div>
-                      {outcomeMeta && entry.roll && (
-                        <span
-                          className={`font-mono-code rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${outcomeMeta.cls}`}
-                        >
-                          {outcomeMeta.label}
-                        </span>
-                      )}
+                      <div className="flex items-center gap-2">
+                        {ttsAvailable && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (speakingIdx === idx) {
+                                stopTts();
+                                setSpeakingIdx(null);
+                              } else if (speakPtBr(entry.text, () => setSpeakingIdx(null))) {
+                                setSpeakingIdx(idx);
+                              }
+                            }}
+                            className="rounded border border-[rgba(236,224,200,0.14)] bg-[#121419] px-2 py-0.5 text-[10px] text-[#a8abb6] hover:text-[#f3efe6]"
+                          >
+                            {speakingIdx === idx ? '■ Parar' : '▶ Ouvir'}
+                          </button>
+                        )}
+                        {outcomeMeta && entry.roll && (
+                          <span
+                            className={`font-mono-code rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${outcomeMeta.cls}`}
+                          >
+                            {outcomeMeta.label}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {entry.action && (
@@ -608,7 +728,11 @@ export default function GameTable({
 
                     <p
                       className={`mt-1.5 font-serif-editorial text-[1.03rem] leading-relaxed ${
-                        isPrologue ? 'italic text-[#f5ecd9]' : 'text-[#eae4d7]'
+                        isPrologue
+                          ? 'italic text-[#f5ecd9]'
+                          : isPlot
+                            ? 'text-[#c9ecd9]'
+                            : 'text-[#eae4d7]'
                       }`}
                     >
                       {entry.text}
@@ -762,67 +886,48 @@ export default function GameTable({
                         </span>
                       ))}
                     </div>
+
+                    {(() => {
+                      const hook = state.plot?.hooks.find((h) => h.playerId === p.id);
+                      if (!hook) return null;
+                      const canSeeSecret = !online || online.you === p.id || isHost;
+                      const secretOpen = Boolean(revealedHookIds[p.id]);
+                      return (
+                        <div className="mt-2.5 rounded-lg border border-[rgba(214,163,84,0.2)] bg-[#191b22] p-2 text-[11px]">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono-code text-[9px] uppercase tracking-wider text-[#d6a354]">
+                              Gancho pessoal {hook.done ? '· ✓ Concluído' : ''}
+                            </span>
+                            {canSeeSecret && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRevealedHookIds((prev) => ({ ...prev, [p.id]: !prev[p.id] }))
+                                }
+                                className="text-[10px] text-[#a8abb6] underline underline-offset-2 hover:text-[#f2cf8c]"
+                              >
+                                {secretOpen ? 'Ocultar segredo' : 'Segredo'}
+                              </button>
+                            )}
+                          </div>
+                          <p className={`mt-1 leading-snug ${hook.done ? 'text-[#8bd6b1]' : 'text-[#c9c5bb]'}`}>
+                            {hook.goal}
+                          </p>
+                          {canSeeSecret && secretOpen && (
+                            <p className="mt-1 border-t border-[rgba(214,163,84,0.18)] pt-1 italic text-[#e7cf9e]">
+                              {hook.secret}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               })}
             </div>
           </section>
 
-          {state.worldFacts && state.worldFacts.length > 0 && (
-            <section className="surface-panel space-y-2.5 rounded-2xl p-5">
-              <h3 className="border-b border-[rgba(236,224,200,0.09)] pb-2 font-serif-editorial text-lg font-semibold text-[#f3efe6]">
-                Fatos &amp; Descobertas da Mesa
-              </h3>
-              <ul className="space-y-1.5 text-xs leading-relaxed text-[#c9c5bb]">
-                {[...state.worldFacts].reverse().map((fact, idx) => (
-                  <li key={idx} className="flex gap-2">
-                    <span className="text-[#d6a354]">•</span>
-                    <span>{fact}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {state.lore && (
-            <section className="surface-panel space-y-3 rounded-2xl p-5">
-              <div className="flex items-center justify-between gap-2 border-b border-[rgba(236,224,200,0.09)] pb-2.5">
-                <h3 className="font-serif-editorial text-xl font-semibold text-[#f3efe6]">
-                  Caderno da História
-                </h3>
-                {isHost && (
-                  <button
-                    type="button"
-                    onClick={() => setShowSecrets((v) => !v)}
-                    className="text-[11px] font-medium text-[#d6a354] underline underline-offset-2"
-                  >
-                    {showSecrets ? 'Ocultar segredos' : 'Ver como Mestre'}
-                  </button>
-                )}
-              </div>
-              <p className="text-xs leading-relaxed text-[#a8abb6]">{state.lore.setting}</p>
-
-              <div className="space-y-2">
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#767a88]">
-                  Personagens da trama
-                </div>
-                {state.lore.npcs.map((n) => (
-                  <div
-                    key={n.id}
-                    className="rounded-lg border border-[rgba(236,224,200,0.09)] bg-[#13151a] p-2.5 text-xs"
-                  >
-                    <div className="font-semibold text-[#f3efe6]">{n.name}</div>
-                    <p className="mt-0.5 leading-snug text-[#a8abb6]">{n.goal}</p>
-                    {showSecrets && isHost && (
-                      <p className="mt-1 border-t border-[rgba(214,163,84,0.2)] pt-1 text-[11px] text-[#e7cf9e]">
-                        Segredo: {n.secret}
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
+          <JournalAndNpcsPanel state={state} isHost={isHost} onEditPlot={onEditPlot} />
         </aside>
       </div>
     </div>

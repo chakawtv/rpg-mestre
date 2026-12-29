@@ -1,6 +1,6 @@
 import Peer, { type DataConnection, type PeerOptions } from 'peerjs';
 import { SmartNarrator } from '../narrator/GeminiNarrator';
-import type { Attribute, GameState, LorePack, RuleProfileId } from '../../types';
+import type { Attribute, GameState, LorePack, PlotEdit, RuleProfileId } from '../../types';
 import {
   getOrCreateClientToken,
   replaceHostedRoomCode,
@@ -11,6 +11,7 @@ import {
 import {
   act,
   createRoom,
+  editRoomPlot,
   genCode,
   joinRoom,
   restoreRoom,
@@ -35,6 +36,7 @@ export interface Session {
   isHost: boolean;
   start(): void;
   act(action: string, attr: Attribute, itemName?: string, autoAttr?: boolean): void;
+  editPlot(edit: PlotEdit): void;
   close(): void;
 }
 
@@ -201,6 +203,7 @@ function mountHostPeer(
             attr?: Attribute;
             itemName?: string;
             autoAttr?: boolean;
+            edit?: PlotEdit;
           };
           if (m.t === 'pong' || m.t === 'ping') {
             if (m.t === 'ping' && conn.open) conn.send({ t: 'pong' });
@@ -240,6 +243,10 @@ function mountHostPeer(
             const e = startGame(room, pid);
             if (e) conn.send({ t: 'error', msg: e });
             else broadcast();
+          } else if (m.t === 'plot_edit' && m.edit) {
+            const e = editRoomPlot(room, pid, m.edit);
+            if (e) conn.send({ t: 'error', msg: e });
+            else broadcast();
           }
         });
         conn.on('close', () => {
@@ -268,6 +275,11 @@ function mountHostPeer(
           },
           async act(action, attr, itemName, autoAttr) {
             const e = await act(room, room.hostId, action, attr, narrator, { itemName, autoAttr });
+            if (e) h.onError(e);
+            else broadcast();
+          },
+          editPlot(edit) {
+            const e = editRoomPlot(room, room.hostId, edit);
             if (e) h.onError(e);
             else broadcast();
           },
@@ -438,6 +450,11 @@ export function joinSession(
                 } else {
                   h.onInfo?.('Reconectando ao anfitrião antes de enviar a ação…');
                   handleWake();
+                }
+              },
+              editPlot: (edit) => {
+                if (activeConn?.open) {
+                  activeConn.send({ t: 'plot_edit', edit });
                 }
               },
               close: cleanup,

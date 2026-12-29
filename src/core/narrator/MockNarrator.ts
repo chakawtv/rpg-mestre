@@ -163,10 +163,15 @@ export class MockNarrator implements NarratorAdapter {
 
     const key = `${scene.turn}-${actor.id}-${action.length}`;
     const npc = lore.npcs[pickIndex(`${key}-npc`, lore.npcs.length)];
-    const place = lore.locations[pickIndex(`${key}-loc`, lore.locations.length)] ?? 'o cenário';
+    const place =
+      scene.location ||
+      lore.locations[pickIndex(`${key}-loc`, lore.locations.length)] ||
+      'o cenário';
     const item = lore.items[pickIndex(`${key}-item`, lore.items.length)] ?? 'Relíquia da história';
     const passage = ragPassages[0] ?? lore.passages[pickIndex(`${key}-pas`, lore.passages.length)];
     const echo = passage ? ` Referência da história: “${passage}”` : '';
+    const hasPlot = Boolean(scene.plotSummary);
+    const hasThreat = Boolean(scene.plotSummary && scene.plotSummary.includes('Ameaça ativa:'));
 
     let narration: string;
     let newFact: string | null = null;
@@ -176,17 +181,25 @@ export class MockNarrator implements NarratorAdapter {
         narration =
           `${coherencePrefix}Acerto crítico! ${actor.name} conduz "${action}"${itemClause} em ${place} com maestria. ` +
           `O grupo obtém ${item}` +
-          (npc ? ` e descobre um indício sobre ${npc.name}: ${npc.secret}` : '.') +
+          (npc
+            ? hasPlot
+              ? ` e abre uma brecha clara envolvendo ${npc.name}.`
+              : ` e descobre um indício sobre ${npc.name}: ${npc.secret}`
+            : '.') +
           echo;
         changes.push({ type: 'item_add', playerId: actor.id, name: item, qty: 1 });
         newFact = npc
-          ? `${actor.name} obteve ${item} e descobriu um indício sobre ${npc.name} em ${place}.`
+          ? `${actor.name} obteve ${item} e ganhou vantagem decisiva envolvendo ${npc.name} em ${place}.`
           : `${actor.name} obteve ${item} em ${place}.`;
         break;
       case 'sucesso':
         narration =
           `${coherencePrefix}${actor.name} tem sucesso ao tentar "${action}"${itemClause} em ${place}. ` +
-          (npc ? `A postura de ${npc.name} deixa claro que a iniciativa surtiu efeito.` : 'O caminho avança com segurança.') +
+          (hasThreat
+            ? 'O golpe ou manobra abala a ameaça e abre espaço para o grupo.'
+            : npc
+              ? `A postura de ${npc.name} deixa claro que a iniciativa surtiu efeito.`
+              : 'O caminho avança com segurança.') +
           echo;
         newFact = npc
           ? `${actor.name} ganhou vantagem sobre a situação envolvendo ${npc.name} em ${place}.`
@@ -202,7 +215,11 @@ export class MockNarrator implements NarratorAdapter {
       case 'falha':
         narration =
           `${coherencePrefix}${actor.name} tenta "${action}"${itemClause} em ${place}, mas a situação escapa do controle. ` +
-          (npc ? `${npc.name} reage de forma inesperada e o perigo se intensifica.` : 'Algo na cena responde com força.') +
+          (hasThreat
+            ? 'A ameaça aproveita a abertura e pressiona o grupo.'
+            : npc
+              ? `${npc.name} reage de forma inesperada e o perigo se intensifica.`
+              : 'Algo na cena responde com força.') +
           echo;
         changes.push({ type: 'hp', playerId: actor.id, delta: -2 });
         break;

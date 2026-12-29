@@ -92,7 +92,7 @@ export interface LogEntry {
   text: string;
   roll?: RollResult;
   changes?: StateChange[];
-  kind?: 'prologue' | 'action' | 'master' | 'system';
+  kind?: 'prologue' | 'action' | 'master' | 'system' | 'plot';
 }
 
 export interface PendingChallenge {
@@ -112,6 +112,7 @@ export interface GameState {
   log: LogEntry[];
   pendingChallenge?: PendingChallenge | null;
   worldFacts?: string[];
+  plot?: PlotState;
 }
 
 /** Alterações de estado que o narrador (LLM ou mock) pode pedir. Estritamente JSON. */
@@ -129,6 +130,8 @@ export interface NarratorRequest {
     turn: number;
     rules: RuleProfileId;
     worldFacts?: string[];
+    plotSummary?: string;
+    location?: string;
   };
   actor: PlayerCharacter;
   action: string;
@@ -144,3 +147,100 @@ export interface NarratorResponse {
   stateChanges: StateChange[];
   newFact?: string | null;
 }
+
+/* ---------- Motor de trama (offline) ---------- */
+export interface PlotAct {
+  id: string;
+  title: string;
+  goal: string;
+  need: number;
+  progress: number;
+}
+
+export interface Clock {
+  id: string;
+  label: string;
+  segments: number;
+  filled: number;
+  kind: 'danger' | 'progress';
+}
+
+export interface ClueChain {
+  id: string;
+  npcId: string;
+  subject: string;
+  /** Camadas do vago ao claro; só `revealed` delas são mostradas. */
+  layers: string[];
+  revealed: number;
+}
+
+export interface Relation {
+  a: string;
+  b: string;
+  type: 'aliado' | 'rival' | 'deve favor' | 'esconde algo de';
+}
+
+export interface Threat {
+  name: string;
+  hp: number;
+  maxHp: number;
+}
+
+export interface PersonalHook {
+  playerId: string;
+  goal: string;
+  secret: string;
+  npcId?: string;
+  done: boolean;
+}
+
+export interface StoryCard {
+  id: string;
+  actIndex: number;
+  kind: 'investigacao' | 'encontro' | 'perigo' | 'descoberta' | 'reviravolta';
+  title: string;
+  prompt: string;
+  location: string;
+  npcName?: string;
+}
+
+export interface SuggestedChoice {
+  id: string;
+  label: string;
+  action: string;
+  attribute: Attribute;
+  tag: string;
+}
+
+export interface PlotState {
+  acts: PlotAct[];
+  actIndex: number;
+  clocks: Clock[];
+  clues: ClueChain[];
+  relations: Relation[];
+  reputation: Record<string, number>;
+  location: string;
+  links: Record<string, string[]>;
+  threat: Threat | null;
+  hooks: PersonalHook[];
+  journal: string[];
+  currentCard?: StoryCard | null;
+  drawnCardIds?: string[];
+  rumor?: string;
+  ended?: 'vitoria' | 'derrota';
+}
+
+export type PlotEdit =
+  | { t: 'clock'; id: string; delta: number }
+  | { t: 'clock_add'; label: string; segments: number; kind: 'danger' | 'progress' }
+  | { t: 'clue'; id: string }
+  | { t: 'fact'; text: string }
+  | { t: 'narrate'; text: string }
+  | { t: 'threat'; name: string; hp: number }
+  | { t: 'threat_hp'; delta: number }
+  | { t: 'threat_clear' }
+  | { t: 'location'; name: string }
+  | { t: 'reputation'; npcId: string; delta: number }
+  | { t: 'hook_toggle'; playerId: string }
+  | { t: 'draw_card' }
+  | { t: 'act_next' };

@@ -1,3 +1,5 @@
+import { extractDocxText, extractEpubText } from './zipReader';
+
 export interface StoryReadResult {
   title: string;
   sourceName: string;
@@ -88,6 +90,21 @@ export async function readStoryFile(
   if (lower.endsWith('.pdf') || file.type === 'application/pdf') {
     const { rawText, pageCount } = await readPdfFile(file, onProgress);
     return { title, sourceName: name, rawText, pageCount };
+  }
+
+  if (
+    lower.endsWith('.docx') ||
+    file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  ) {
+    onProgress?.('Extraindo texto do documento DOCX…');
+    const rawText = await extractDocxText(await file.arrayBuffer());
+    return { title, sourceName: name, rawText };
+  }
+
+  if (lower.endsWith('.epub') || file.type === 'application/epub+zip') {
+    onProgress?.('Extraindo capítulos do livro EPUB…');
+    const { text, sectionCount } = await extractEpubText(await file.arrayBuffer());
+    return { title, sourceName: name, rawText: text, pageCount: sectionCount };
   }
 
   onProgress?.('Lendo arquivo de texto…');

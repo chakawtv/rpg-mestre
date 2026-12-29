@@ -181,6 +181,8 @@ export class SmartNarrator implements NarratorAdapter {
         : 'Campanha livre de RPG',
       trechosRelevantesDoLivro: retrievedPassages,
       fatosJaOcorridosNaMesa: req.scene.worldFacts ?? [],
+      estadoDaTrama: req.scene.plotSummary ?? null,
+      localAtual: req.scene.location ?? null,
       turno: req.scene.turn,
       regras: req.scene.rules,
       grupo: req.scene.players.map((p) => ({

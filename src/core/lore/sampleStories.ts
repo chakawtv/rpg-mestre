@@ -75,4 +75,28 @@ As luzes alaranjadas de Aurora surgiram no horizonte pouco antes das seis da man
 
 Entre lágrimas, desculpas e o peso de antigas escolhas, cada personagem precisou decidir se voltava para casa ou seguia em frente para uma nova vida.`,
   },
+  {
+    id: 'protocolo-horizonte',
+    title: 'Protocolo Horizonte Zero',
+    badge: 'Sobrevivência · 3 cap.',
+    blurb: 'Uma estação polar isolada pela tempestade, energia em queda e um sinal no setor proibido.',
+    rawText: `Capítulo 1: Silêncio no Gelo
+A nevasca cobria a cúpula da estação Horizonte Zero quando o engenheiro Bruno Salgado percebeu que o gerador principal perdera trinta por cento da carga. A antena externa silenciara havia seis horas, cortando qualquer contato com o continente.
+
+No laboratório central, a médica Camila Neves revisava os frascos de suprimento e o caderno de ocorrências. Ela avisou que as baterias do bunker só suportariam o aquecimento por mais duas noites se ninguém encontrasse a falha na subestação.
+
+Enquanto isso, o técnico Thiago Moura apareceu no corredor com uma lanterna de emergência e um cartão de acesso raspado. Ele insistiu que os alarmes da câmara de contenção dispararam sozinhos durante a madrugada.
+
+Capítulo 2: O Setor Interditado
+Perto do subsolo da estação, Bruno e Camila encontraram marcas de gelo derretido ao lado da comporta do laboratório. Uma chave mestra estava escondida sob a caixa de ferramentas, junto de um bilhete apressado assinado pela comandante Vera Rezende.
+
+Thiago explicou que o sinal de rádio captado na semana passada não vinha de um satélite, mas de um módulo soterrado sob a geleira. O relógio de parede do corredor travara exatamente quando a pressão do setor caiu pela primeira vez.
+
+Um estrondo metálico sacudiu o porão e as luzes passaram para o modo âmbar. Alguém desligou manualmente a trava de segurança interna antes da tempestade piorar.
+
+Capítulo 3: O Núcleo Sob a Tempestade
+No fundo da galeria congelada, Vera Rezende aguardava diante do terminal do núcleo. Ela confessou que manteve o módulo em sigilo para impedir que o protocolo de evacuação abandonasse os dados da expedição.
+
+Com o frio avançando e um drone desregulado bloqueando a passarela, o grupo precisou decidir entre sacrificar o arquivo científico para reativar a antena de resgate ou arriscar tudo para estabilizar o reator antes do amanhecer.`,
+  },
 ];

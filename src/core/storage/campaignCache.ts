@@ -190,3 +190,77 @@ export function formatRelativeTime(timestamp: number): string {
   if (diffHours < 24) return `há ${diffHours}h`;
   return new Date(timestamp).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
+
+export type CampaignExportBundle =
+  | { version: 1; kind: 'local'; exportedAt: number; state: GameState }
+  | { version: 1; kind: 'room'; exportedAt: number; room: SavedRoom };
+
+function isValidGameState(item: unknown): item is GameState {
+  if (!item || typeof item !== 'object') return false;
+  const s = item as Partial<GameState>;
+  return (
+    !!s.rules &&
+    typeof s.rules.id === 'string' &&
+    Array.isArray(s.players) &&
+    s.players.length > 0 &&
+    Array.isArray(s.log)
+  );
+}
+
+export function serializeCampaignBundle(bundle: CampaignExportBundle): string {
+  return JSON.stringify(bundle, null, 2);
+}
+
+export function parseCampaignBundle(rawJson: string): CampaignExportBundle {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    throw new Error('O arquivo selecionado não é um JSON válido.');
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Formato de campanha inválido.');
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  if (obj.kind === 'room' && isValidSavedRoom(obj.room)) {
+    return {
+      version: 1,
+      kind: 'room',
+      exportedAt: typeof obj.exportedAt === 'number' ? obj.exportedAt : Date.now(),
+      room: obj.room,
+    };
+  }
+  if (obj.kind === 'local' && isValidGameState(obj.state)) {
+    return {
+      version: 1,
+      kind: 'local',
+      exportedAt: typeof obj.exportedAt === 'number' ? obj.exportedAt : Date.now(),
+      state: obj.state,
+    };
+  }
+  // Aceita também um GameState ou SavedRoom direto caso tenha sido exportado manualmente
+  if (isValidSavedRoom(obj)) {
+    return { version: 1, kind: 'room', exportedAt: Date.now(), room: obj };
+  }
+  if (isValidGameState(obj)) {
+    return { version: 1, kind: 'local', exportedAt: Date.now(), state: obj };
+  }
+
+  throw new Error('Este arquivo JSON não corresponde a uma campanha ou sala salva do Mestre de RPG.');
+}
+
+export function downloadJsonFile(filename: string, content: string): void {
+  if (typeof document === 'undefined' || typeof URL === 'undefined') return;
+  const safeName = filename.toLowerCase().endsWith('.json') ? filename : `${filename}.json`;
+  const blob = new Blob([content], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = safeName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

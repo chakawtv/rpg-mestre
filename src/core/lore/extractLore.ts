@@ -103,6 +103,8 @@ function truncate(text: string, maxLen: number): string {
   return (lastSpace > 40 ? cut.slice(0, lastSpace) : cut).replace(/[,;:\s]+$/, '') + '…';
 }
 
+const SPEECH_VERB_RE = /\b(disse|perguntou|respondeu|sussurrou|explicou|gritou|alertou|pediu|contou|insistiu|murmurou|falou|afirmou|retrucou)\b/i;
+
 function extractNpcs(text: string, tone: string): NPC[] {
   const counts = new Map<string, number>();
   // Nomes próprios capitalizados no corpo das frases
@@ -116,7 +118,16 @@ function extractNpcs(text: string, tone: string): NPC[] {
     const candidate = second && !STOPWORDS.has(second) ? `${first} ${second}` : first;
     // Ignorar se aparece só como parte de palavra em maiúsculas ou nome muito genérico
     if (candidate.length < 3) continue;
-    counts.set(candidate, (counts.get(candidate) ?? 0) + 1);
+
+    // Bônus de peso (+2) se o nome aparecer em diálogo ou perto de verbo de fala
+    const lineStart = text.lastIndexOf('\n', m.index) + 1;
+    const lineEndIdx = text.indexOf('\n', m.index);
+    const line = text.slice(lineStart, lineEndIdx === -1 ? text.length : lineEndIdx);
+    const windowText = text.slice(Math.max(0, m.index - 28), Math.min(text.length, m.index + candidate.length + 28));
+    const isDialogue = /^[—–"“]/.test(line.trim()) || SPEECH_VERB_RE.test(windowText);
+    const weight = isDialogue ? 3 : 1;
+
+    counts.set(candidate, (counts.get(candidate) ?? 0) + weight);
   }
 
   // Unificar "Ana" com "Ana Silva" se o nome composto aparecer

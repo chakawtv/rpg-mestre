@@ -148,7 +148,7 @@ export default function StoryStudio({
             Fonte da História
           </h2>
           <p className="text-sm text-[#a8abb6]">
-            Suba um livro ou fanfic em PDF, TXT, MD ou HTML. Tudo é indexado no seu navegador.
+            Suba um livro ou fanfic em PDF, EPUB, DOCX, TXT, MD ou HTML. Tudo é indexado no seu navegador.
           </p>
         </div>
         {!activeLore && (
@@ -186,7 +186,7 @@ export default function StoryStudio({
               ref={fileInputRef}
               id={`${idPrefix}-file-input`}
               type="file"
-              accept=".pdf,.txt,.md,.markdown,.html,.htm,application/pdf,text/plain,text/markdown,text/html"
+              accept=".pdf,.epub,.docx,.txt,.md,.markdown,.html,.htm,application/pdf,application/epub+zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown,text/html"
               className="sr-only"
               onChange={(e) => {
                 const file = e.target.files?.[0];
@@ -205,7 +205,7 @@ export default function StoryStudio({
               Arraste seu arquivo aqui ou escolha do aparelho
             </p>
             <p className="mt-1 text-xs text-[#767a88]">
-              Aceita .PDF (texto selecionável), .TXT, .MD e .HTML
+              Aceita .PDF (texto selecionável), .EPUB, .DOCX, .TXT, .MD e .HTML
             </p>
             <div className="mt-3 flex flex-wrap justify-center gap-2">
               <button
